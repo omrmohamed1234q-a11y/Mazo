@@ -1,0 +1,685 @@
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  ScrollView,
+  StyleSheet,
+  Text,
+  Pressable,
+  TextInput,
+  Alert,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  Heart,
+  Target,
+  CheckSquare,
+  Lightbulb,
+  AlertCircle,
+  Clock,
+  Trash2,
+  Edit3,
+  Check,
+  X,
+  ChevronDown,
+  ChevronUp,
+  Brain,
+} from 'lucide-react-native';
+import { useApp } from '@/providers/AppProvider';
+import Colors from '@/constants/colors';
+
+type MemorySection = 'preferences' | 'goals' | 'tasks' | 'ideas' | 'problems' | 'constraints';
+
+export default function MemoryScreen() {
+  const insets = useSafeAreaInsets();
+  const {
+    state,
+    updatePreference,
+    deletePreference,
+    deleteGoal,
+    deleteTask,
+  } = useApp();
+  const { memory } = state;
+
+  const [expandedSections, setExpandedSections] = useState<Record<MemorySection, boolean>>({
+    preferences: true,
+    goals: true,
+    tasks: false,
+    ideas: false,
+    problems: false,
+    constraints: false,
+  });
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
+
+  const toggleSection = useCallback((section: MemorySection) => {
+    setExpandedSections((prev) => ({
+      ...prev,
+      [section]: !prev[section],
+    }));
+  }, []);
+
+  const handleEditPreference = useCallback((id: string, currentValue: string) => {
+    setEditingId(id);
+    setEditValue(currentValue);
+  }, []);
+
+  const handleSavePreference = useCallback((id: string) => {
+    if (editValue.trim()) {
+      updatePreference(id, { value: editValue.trim() });
+    }
+    setEditingId(null);
+    setEditValue('');
+  }, [editValue, updatePreference]);
+
+  const handleDeletePreference = useCallback((id: string) => {
+    Alert.alert(
+      'Delete Memory',
+      'Are you sure you want to remove this from your memory?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deletePreference(id) },
+      ]
+    );
+  }, [deletePreference]);
+
+  const handleDeleteGoal = useCallback((id: string) => {
+    Alert.alert(
+      'Delete Goal',
+      'Are you sure you want to remove this goal?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteGoal(id) },
+      ]
+    );
+  }, [deleteGoal]);
+
+  const handleDeleteTask = useCallback((id: string) => {
+    Alert.alert(
+      'Delete Task',
+      'Are you sure you want to remove this task?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteTask(id) },
+      ]
+    );
+  }, [deleteTask]);
+
+  const getCategoryLabel = (category?: string) => {
+    const labels: Record<string, string> = {
+      like: 'Things I Love',
+      dislike: 'Things I Avoid',
+      value: 'What I Value',
+      habit: 'My Habits',
+      interest: 'My Interests',
+      other: 'Other',
+    };
+    return labels[category || 'other'] || 'Other';
+  };
+
+  const groupedPreferences = memory.preferences.reduce((acc, pref) => {
+    const category = pref.category || 'other';
+    if (!acc[category]) acc[category] = [];
+    acc[category].push(pref);
+    return acc;
+  }, {} as Record<string, typeof memory.preferences>);
+
+  const isEmpty = 
+    memory.preferences.length === 0 &&
+    memory.goals.length === 0 &&
+    memory.tasks.length === 0 &&
+    memory.ideas.length === 0 &&
+    memory.problems.length === 0 &&
+    memory.constraints.length === 0;
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + 16 }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.header}>
+        <Text style={styles.pageTitle}>Memory</Text>
+        <Text style={styles.headerSubtitle}>
+          Everything your coach knows about you. Edit or remove anything here.
+        </Text>
+      </View>
+
+      {isEmpty ? (
+        <View style={styles.emptyState}>
+          <Brain size={48} color={Colors.textTertiary} />
+          <Text style={styles.emptyTitle}>Memory is empty</Text>
+          <Text style={styles.emptySubtitle}>
+            Start talking with your coach about your goals, preferences, and challenges. Your memory will build automatically.
+          </Text>
+        </View>
+      ) : (
+        <>
+          {memory.preferences.length > 0 && (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.sectionHeader}
+                onPress={() => toggleSection('preferences')}
+              >
+                <Heart size={20} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Preferences & Values</Text>
+                <Text style={styles.sectionCount}>{memory.preferences.length}</Text>
+                {expandedSections.preferences ? (
+                  <ChevronUp size={20} color={Colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={20} color={Colors.textTertiary} />
+                )}
+              </Pressable>
+              
+              {expandedSections.preferences && (
+                <View style={styles.sectionContent}>
+                  {Object.entries(groupedPreferences).map(([category, prefs]) => (
+                    <View key={category} style={styles.categoryGroup}>
+                      <Text style={styles.categoryLabel}>{getCategoryLabel(category)}</Text>
+                      {prefs.map((pref) => (
+                        <View key={pref.id} style={styles.memoryItem}>
+                          {editingId === pref.id ? (
+                            <View style={styles.editContainer}>
+                              <TextInput
+                                style={styles.editInput}
+                                value={editValue}
+                                onChangeText={setEditValue}
+                                autoFocus
+                                multiline
+                              />
+                              <Pressable
+                                style={styles.editButton}
+                                onPress={() => handleSavePreference(pref.id)}
+                              >
+                                <Check size={18} color={Colors.success} />
+                              </Pressable>
+                              <Pressable
+                                style={styles.editButton}
+                                onPress={() => setEditingId(null)}
+                              >
+                                <X size={18} color={Colors.textTertiary} />
+                              </Pressable>
+                            </View>
+                          ) : (
+                            <>
+                              <Text style={styles.memoryText}>{pref.value}</Text>
+                              <View style={styles.memoryActions}>
+                                <Pressable
+                                  style={styles.actionButton}
+                                  onPress={() => handleEditPreference(pref.id, pref.value)}
+                                  hitSlop={8}
+                                >
+                                  <Edit3 size={16} color={Colors.textTertiary} />
+                                </Pressable>
+                                <Pressable
+                                  style={styles.actionButton}
+                                  onPress={() => handleDeletePreference(pref.id)}
+                                  hitSlop={8}
+                                >
+                                  <Trash2 size={16} color={Colors.error} />
+                                </Pressable>
+                              </View>
+                            </>
+                          )}
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {memory.goals.length > 0 && (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.sectionHeader}
+                onPress={() => toggleSection('goals')}
+              >
+                <Target size={20} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Goals</Text>
+                <Text style={styles.sectionCount}>{memory.goals.length}</Text>
+                {expandedSections.goals ? (
+                  <ChevronUp size={20} color={Colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={20} color={Colors.textTertiary} />
+                )}
+              </Pressable>
+              
+              {expandedSections.goals && (
+                <View style={styles.sectionContent}>
+                  {memory.goals.map((goal) => (
+                    <View key={goal.id} style={styles.goalItem}>
+                      <View style={styles.goalContent}>
+                        <Text style={styles.goalTitle}>{goal.title}</Text>
+                        <Text style={styles.goalDescription}>{goal.description}</Text>
+                        <View style={styles.goalMeta}>
+                          <View style={[
+                            styles.badge,
+                            goal.priority === 'high' && styles.badgeHigh,
+                            goal.priority === 'medium' && styles.badgeMedium,
+                          ]}>
+                            <Text style={styles.badgeText}>{goal.priority}</Text>
+                          </View>
+                          <View style={[
+                            styles.badge,
+                            goal.status === 'active' && styles.badgeActive,
+                          ]}>
+                            <Text style={styles.badgeText}>{goal.status}</Text>
+                          </View>
+                        </View>
+                      </View>
+                      <Pressable
+                        style={styles.deleteButton}
+                        onPress={() => handleDeleteGoal(goal.id)}
+                        hitSlop={8}
+                      >
+                        <Trash2 size={16} color={Colors.error} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {memory.tasks.length > 0 && (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.sectionHeader}
+                onPress={() => toggleSection('tasks')}
+              >
+                <CheckSquare size={20} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Tasks</Text>
+                <Text style={styles.sectionCount}>{memory.tasks.length}</Text>
+                {expandedSections.tasks ? (
+                  <ChevronUp size={20} color={Colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={20} color={Colors.textTertiary} />
+                )}
+              </Pressable>
+              
+              {expandedSections.tasks && (
+                <View style={styles.sectionContent}>
+                  {memory.tasks.map((task) => (
+                    <View key={task.id} style={styles.taskItem}>
+                      <View style={styles.taskContent}>
+                        <Text style={[
+                          styles.taskTitle,
+                          task.status === 'completed' && styles.taskCompleted,
+                        ]}>
+                          {task.title}
+                        </Text>
+                        {task.estimatedMinutes && (
+                          <View style={styles.taskMeta}>
+                            <Clock size={12} color={Colors.textTertiary} />
+                            <Text style={styles.taskMetaText}>
+                              {task.estimatedMinutes} min
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Pressable
+                        style={styles.deleteButton}
+                        onPress={() => handleDeleteTask(task.id)}
+                        hitSlop={8}
+                      >
+                        <Trash2 size={16} color={Colors.error} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {memory.ideas.length > 0 && (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.sectionHeader}
+                onPress={() => toggleSection('ideas')}
+              >
+                <Lightbulb size={20} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Ideas</Text>
+                <Text style={styles.sectionCount}>{memory.ideas.length}</Text>
+                {expandedSections.ideas ? (
+                  <ChevronUp size={20} color={Colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={20} color={Colors.textTertiary} />
+                )}
+              </Pressable>
+              
+              {expandedSections.ideas && (
+                <View style={styles.sectionContent}>
+                  {memory.ideas.map((idea) => (
+                    <View key={idea.id} style={styles.ideaItem}>
+                      <Text style={styles.ideaText}>{idea.content}</Text>
+                      {idea.category && (
+                        <Text style={styles.ideaCategory}>{idea.category}</Text>
+                      )}
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {memory.problems.length > 0 && (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.sectionHeader}
+                onPress={() => toggleSection('problems')}
+              >
+                <AlertCircle size={20} color={Colors.warning} />
+                <Text style={styles.sectionTitle}>Challenges</Text>
+                <Text style={styles.sectionCount}>{memory.problems.length}</Text>
+                {expandedSections.problems ? (
+                  <ChevronUp size={20} color={Colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={20} color={Colors.textTertiary} />
+                )}
+              </Pressable>
+              
+              {expandedSections.problems && (
+                <View style={styles.sectionContent}>
+                  {memory.problems.map((problem) => (
+                    <View key={problem.id} style={styles.problemItem}>
+                      <Text style={styles.problemText}>{problem.description}</Text>
+                      <View style={[
+                        styles.badge,
+                        problem.urgency === 'high' && styles.badgeHigh,
+                      ]}>
+                        <Text style={styles.badgeText}>{problem.urgency}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {memory.constraints.length > 0 && (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.sectionHeader}
+                onPress={() => toggleSection('constraints')}
+              >
+                <Clock size={20} color={Colors.textSecondary} />
+                <Text style={styles.sectionTitle}>Constraints</Text>
+                <Text style={styles.sectionCount}>{memory.constraints.length}</Text>
+                {expandedSections.constraints ? (
+                  <ChevronUp size={20} color={Colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={20} color={Colors.textTertiary} />
+                )}
+              </Pressable>
+              
+              {expandedSections.constraints && (
+                <View style={styles.sectionContent}>
+                  {memory.constraints.map((constraint) => (
+                    <View key={constraint.id} style={styles.constraintItem}>
+                      <Text style={styles.constraintText}>{constraint.description}</Text>
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>{constraint.type}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  content: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  header: {
+    marginBottom: 24,
+  },
+  pageTitle: {
+    fontSize: 32,
+    fontWeight: '700' as const,
+    color: Colors.text,
+    letterSpacing: -0.5,
+    marginBottom: 8,
+  },
+  headerSubtitle: {
+    fontSize: 15,
+    color: Colors.textSecondary,
+    lineHeight: 22,
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 20,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '600' as const,
+    color: Colors.text,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  emptySubtitle: {
+    fontSize: 15,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  section: {
+    marginBottom: 20,
+    backgroundColor: Colors.surface,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    gap: 10,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '600' as const,
+    color: Colors.text,
+    flex: 1,
+  },
+  sectionCount: {
+    fontSize: 14,
+    color: Colors.textTertiary,
+    backgroundColor: Colors.backgroundSecondary,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  sectionContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+  categoryGroup: {
+    marginBottom: 16,
+  },
+  categoryLabel: {
+    fontSize: 13,
+    fontWeight: '500' as const,
+    color: Colors.accent,
+    marginBottom: 8,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
+  },
+  memoryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  memoryText: {
+    flex: 1,
+    fontSize: 15,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+  memoryActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginLeft: 12,
+  },
+  actionButton: {
+    padding: 4,
+  },
+  editContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  editInput: {
+    flex: 1,
+    fontSize: 15,
+    color: Colors.text,
+    backgroundColor: Colors.background,
+    borderRadius: 8,
+    padding: 8,
+    minHeight: 36,
+  },
+  editButton: {
+    padding: 6,
+  },
+  goalItem: {
+    flexDirection: 'row',
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  goalContent: {
+    flex: 1,
+  },
+  goalTitle: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.text,
+    marginBottom: 4,
+  },
+  goalDescription: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    lineHeight: 20,
+    marginBottom: 8,
+  },
+  goalMeta: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: Colors.border,
+  },
+  badgeHigh: {
+    backgroundColor: '#FDECEA',
+  },
+  badgeMedium: {
+    backgroundColor: '#FEF3E2',
+  },
+  badgeActive: {
+    backgroundColor: Colors.accentLight,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '500' as const,
+    color: Colors.textSecondary,
+    textTransform: 'capitalize' as const,
+  },
+  deleteButton: {
+    padding: 4,
+    marginLeft: 8,
+  },
+  taskItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  taskContent: {
+    flex: 1,
+  },
+  taskTitle: {
+    fontSize: 15,
+    color: Colors.text,
+  },
+  taskCompleted: {
+    textDecorationLine: 'line-through',
+    color: Colors.textTertiary,
+  },
+  taskMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
+  taskMetaText: {
+    fontSize: 12,
+    color: Colors.textTertiary,
+  },
+  ideaItem: {
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  ideaText: {
+    fontSize: 15,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+  ideaCategory: {
+    fontSize: 12,
+    color: Colors.accent,
+    marginTop: 6,
+    fontWeight: '500' as const,
+  },
+  problemItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  problemText: {
+    flex: 1,
+    fontSize: 15,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+  constraintItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  constraintText: {
+    flex: 1,
+    fontSize: 15,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+});
