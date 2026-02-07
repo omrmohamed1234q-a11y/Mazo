@@ -11,14 +11,14 @@ interface MazoCharacterProps {
   showAccessory?: boolean;
 }
 
-export function MazoCharacter({ 
-  config, 
-  state = 'idle', 
+export function MazoCharacter({
+  config,
+  state = 'idle',
   size = 120,
   showAccessory = true,
 }: MazoCharacterProps) {
   const scale = size / 120;
-  
+
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const blinkAnim = useRef(new Animated.Value(1)).current;
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -250,6 +250,102 @@ export function MazoCharacter({
           }),
         ])
       ).start();
+    } else if (state === 'empathetic') {
+      // Gentle nodding with warm glow - for supportive moments
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(nodAnim, {
+            toValue: 0.5,
+            duration: 600,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(nodAnim, {
+            toValue: 0,
+            duration: 600,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+
+      Animated.timing(glowAnim, {
+        toValue: 0.6,
+        duration: 500,
+        useNativeDriver: true,
+      }).start();
+    } else if (state === 'encouraging') {
+      // Upbeat bounce with pulse - for motivation
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, {
+            toValue: 1.08,
+            duration: 400,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnim, {
+            toValue: 1,
+            duration: 400,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(floatAnim, {
+            toValue: -4,
+            duration: 350,
+            easing: Easing.out(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(floatAnim, {
+            toValue: 0,
+            duration: 350,
+            easing: Easing.in(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+    } else if (state === 'celebrating') {
+      // Excited jump with bright glow - for wins
+      Animated.loop(
+        Animated.sequence([
+          Animated.parallel([
+            Animated.timing(pulseAnim, {
+              toValue: 1.15,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.timing(floatAnim, {
+              toValue: -8,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+          ]),
+          Animated.parallel([
+            Animated.timing(pulseAnim, {
+              toValue: 1,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+            Animated.timing(floatAnim, {
+              toValue: 0,
+              duration: 200,
+              useNativeDriver: true,
+            }),
+          ]),
+          Animated.delay(400),
+        ])
+      ).start();
+
+      Animated.timing(glowAnim, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
     } else {
       pulseAnim.setValue(1);
       glowAnim.setValue(0);
@@ -296,7 +392,7 @@ export function MazoCharacter({
       ]}
     >
       <View style={[styles.shadowOuter, { width: size * 1.1, height: size * 0.12, borderRadius: size * 0.5 }]} />
-      
+
       <Animated.View
         style={[
           styles.container,
@@ -330,15 +426,15 @@ export function MazoCharacter({
           <SvgCircle cx={size / 2} cy={size / 2} r={size / 2 - 1} fill="url(#mazoFaceGradient)" />
           <SvgCircle cx={size / 2} cy={size / 2} r={size / 2 - 1} fill="url(#mazoInnerShadow)" />
           <SvgCircle cx={size / 2} cy={size / 2} r={size / 2 - 1} fill="url(#mazoHighlight)" />
-          
+
           {(state === 'listening' || state === 'memory_save' || state === 'plan_ready') && (
-            <SvgCircle 
-              cx={size / 2} 
-              cy={size / 2} 
-              r={size / 2 - 2} 
-              fill="none" 
-              stroke={featureColor} 
-              strokeWidth="2.5" 
+            <SvgCircle
+              cx={size / 2}
+              cy={size / 2}
+              r={size / 2 - 2}
+              fill="none"
+              stroke={featureColor}
+              strokeWidth="2.5"
               opacity={0.6}
             />
           )}
@@ -346,9 +442,9 @@ export function MazoCharacter({
 
         {showAccessory && config.accessory !== 'none' && (
           <View style={[styles.accessoryContainer, { top: -2 * scale }]}>
-            <AccessoryRenderer 
-              accessory={config.accessory} 
-              size={size} 
+            <AccessoryRenderer
+              accessory={config.accessory}
+              size={size}
               scale={scale}
               accentColor={accentColor}
             />
@@ -365,9 +461,9 @@ export function MazoCharacter({
                 ],
               }}
             >
-              <EyeRenderer 
-                eyeStyle={config.eyeStyle} 
-                size={eyeSize} 
+              <EyeRenderer
+                eyeStyle={config.eyeStyle}
+                size={eyeSize}
                 color={featureColor}
                 scale={scale}
               />
@@ -380,9 +476,9 @@ export function MazoCharacter({
                 ],
               }}
             >
-              <EyeRenderer 
-                eyeStyle={config.eyeStyle} 
-                size={eyeSize} 
+              <EyeRenderer
+                eyeStyle={config.eyeStyle}
+                size={eyeSize}
                 color={featureColor}
                 scale={scale}
               />
@@ -390,7 +486,7 @@ export function MazoCharacter({
           </View>
 
           <Animated.View style={{ transform: [{ scaleY: mouthScale }] }}>
-            <MouthRenderer 
+            <MouthRenderer
               mouthStyle={state === 'happy' ? 'slight_smile' : config.mouthStyle}
               scale={scale}
               color={featureColor}

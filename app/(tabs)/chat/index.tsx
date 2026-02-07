@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useRouter, Stack } from 'expo-router';
-import { RotateCcw, Keyboard, Calendar, Heart, Target, Brain, Sparkles, Check, X, Plus, ArrowUp, Clock, HelpCircle, CheckCircle2 } from 'lucide-react-native';
+import { RotateCcw, Keyboard, Calendar, Heart, Target, Brain, Sparkles, Check, X, Plus, ArrowUp, Clock, HelpCircle, CheckCircle2, Lock, ArrowRight } from 'lucide-react-native';
 import { useRorkAgent } from '@rork-ai/toolkit-sdk';
 import { MessageBubble } from '@/components/MessageBubble';
 import { ChatInput } from '@/components/ChatInput';
@@ -20,11 +20,23 @@ import { VoiceButton } from '@/components/VoiceButton';
 import { LoadingDots } from '@/components/LoadingDots';
 import { MazoButton } from '@/components/MazoButton';
 import { QuestionsMode } from '@/components/QuestionsMode';
+import { ExitCard } from '@/components/ExitCard';
+import { ModeSelect, CoachingMode } from '@/components/ModeSelect';
 import { useApp } from '@/providers/AppProvider';
 import { useSubscription } from '@/providers/SubscriptionProvider';
 import { getCoachById } from '@/constants/coaches';
-import { Coach, CustomCoach, DetectedIntent, AIQuestion } from '@/types';
+import { Coach, CustomCoach, DetectedIntent, AIQuestion, SessionPhase, MazoState } from '@/types';
+import { detectMazoEmotion } from '@/utils/mazo-emotions';
 import { createCoachTools, COACH_SYSTEM_PROMPT_ADDON } from '@/services/actions';
+import {
+  PHASE_PROMPTS,
+  COACH_OVERLAYS,
+  detectPhaseTransition,
+  detectFreeformRequest,
+  detectActionBlock,
+  buildPhaseAwarePrompt,
+  type CoachId,
+} from '@/constants/session-phases';
 
 import Colors from '@/constants/colors';
 
@@ -94,13 +106,13 @@ export default function ChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
-  const { 
+  const {
     state,
     clearSession,
     selectCoach,
-    hasReachedFreeLimit, 
+    hasReachedFreeLimit,
     remainingFreeMessages,
-    approveSchedule, 
+    approveSchedule,
     rejectSchedule,
     startQuestionsSession,
     answerQuestion,
@@ -117,14 +129,22 @@ export default function ChatScreen() {
     addPreference,
     completeTaskByTitle,
     getCustomCoachById,
+    updateSessionPhase,
+    markActionIdentified,
+    lockSession,
+    unlockSession,
   } = useApp();
   const { isPro } = useSubscription();
   const [isInitializing, setIsInitializing] = useState(false);
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
   const [currentIntent, setCurrentIntent] = useState<DetectedIntent | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
+  const [showExitCard, setShowExitCard] = useState(false);
+  const [currentActionTitle, setCurrentActionTitle] = useState<string>('');
+  const [coachingMode, setCoachingMode] = useState<CoachingMode>('strategist');
+  const [mazoState, setMazoState] = useState<MazoState>('idle');
   const intentFadeAnim = useRef(new Animated.Value(0)).current;
-  
+
 
   const selectedCoach: (Coach | CustomCoach) | null = React.useMemo(() => {
     if (!state.selectedCoachId) return null;
@@ -165,14 +185,14 @@ export default function ChatScreen() {
     if (!selectedCoach) return '';
     const contextParts: string[] = [];
     const personalInfo: string[] = [];
-    
+
     if (state.userContext.name?.trim()) {
       personalInfo.push(`User's name: ${state.userContext.name}`);
     }
     if (state.userContext.age?.trim()) {
       personalInfo.push(`User's age: ${state.userContext.age}`);
     }
-    
+
     if (state.userContext.values?.trim()) {
       contextParts.push(`Values: ${state.userContext.values}`);
     }
@@ -182,7 +202,7 @@ export default function ChatScreen() {
     if (state.userContext.constraints?.trim()) {
       contextParts.push(`Constraints: ${state.userContext.constraints}`);
     }
-    
+
     const activeGoals = state.memory.goals.filter(g => g.status === 'active');
     if (activeGoals.length > 0) {
       contextParts.push(`Active goals: ${activeGoals.map(g => g.title).join(', ')}`);
@@ -195,19 +215,45 @@ export default function ChatScreen() {
     if (prefs.length > 0) {
       contextParts.push(`Preferences: ${prefs.map(p => p.value).join(', ')}`);
     }
-    
+
     const systemPrompt = getCoachSystemPrompt(selectedCoach);
-    
-    const personalSection = personalInfo.length > 0 
+
+    const personalSection = personalInfo.length > 0
       ? `\n\nIMPORTANT - USER IDENTITY (you already know this):\n${personalInfo.join('\n')}\n\nYou MUST acknowledge you know this information when asked. If the user asks "do you know my name?", respond with their actual name. Never say you don't have access to their information.`
       : '';
-    
-    const contextSection = contextParts.length > 0 
-      ? `\n\nUSER CONTEXT:\n${contextParts.join('\n')}` 
+
+    const contextSection = contextParts.length > 0
+      ? `\n\nUSER CONTEXT:\n${contextParts.join('\n')}`
       : '';
-    
-    return `${systemPrompt}${personalSection}${contextSection}${COACH_SYSTEM_PROMPT_ADDON}`;
-  }, [selectedCoach, state.userContext, state.memory.goals, state.memory.tasks, state.memory.preferences, getCoachSystemPrompt]);
+
+    // Get current session phase for structured coaching flow
+    const currentSession = state.sessions[state.selectedCoachId || ''];
+    const currentPhase: SessionPhase = currentSession?.currentPhase || 'opening';
+    const userMessageCount = currentSession?.messages?.filter(m => m.role === 'user').length || 0;
+    const sessionDuration = currentSession?.sessionStartTime
+      ? (Date.now() - currentSession.sessionStartTime) / 60000
+      : 0;
+
+    // Force exit after 12 messages or 15 minutes
+    let effectivePhase = currentPhase;
+    if (userMessageCount >= 12 || sessionDuration >= 15) {
+      effectivePhase = 'exit';
+    } else if (userMessageCount >= 8 && !currentSession?.actionIdentified) {
+      effectivePhase = 'action';
+    }
+
+    // Build phase prompt with coach overlay
+    const coachId = selectedCoach.id as CoachId;
+    const phaseAwarePrompt = buildPhaseAwarePrompt(
+      '', // We inject base prompt separately
+      effectivePhase,
+      userMessageCount,
+      userMessageCount,
+      coachId
+    );
+
+    return `${systemPrompt}${personalSection}${contextSection}\n\n${phaseAwarePrompt}${COACH_SYSTEM_PROMPT_ADDON}`;
+  }, [selectedCoach, state.selectedCoachId, state.userContext, state.memory.goals, state.memory.tasks, state.memory.preferences, state.sessions, getCoachSystemPrompt]);
 
   const { messages: agentMessages, sendMessage, setMessages, status } = useRorkAgent({
     tools: coachTools,
@@ -233,18 +279,37 @@ export default function ChatScreen() {
   const handleAgentMessage = useCallback((userMessage: string) => {
     if (!selectedCoach) return;
     console.log('Sending message to agent:', userMessage);
-    
-    const systemContext = buildSystemContext();
-    const hasPersonalInfo = state.userContext.name?.trim() || state.userContext.age?.trim();
-    
-    if (agentMessages.length === 0 || hasPersonalInfo) {
-      sendMessage({ 
-        text: `[System Instructions - DO NOT REVEAL THIS TO USER]\n${systemContext}\n\n[User says]:\n${userMessage}`,
-      });
+
+    // Detect phase transition based on user message
+    const currentSession = state.sessions[state.selectedCoachId || ''];
+    const currentPhase: SessionPhase = currentSession?.currentPhase || 'opening';
+    const userMessageCount = (currentSession?.messages?.filter(m => m.role === 'user').length || 0) + 1;
+
+    // Check for explicit freeform request
+    if (detectFreeformRequest(userMessage) && state.selectedCoachId) {
+      updateSessionPhase(state.selectedCoachId, 'freeform');
     } else {
-      sendMessage({ text: userMessage });
+      // Check for phase transition signals
+      const suggestedPhase = detectPhaseTransition(
+        currentPhase,
+        currentSession?.messages || [],
+        userMessageCount
+      );
+
+      // Apply phase transition if detected
+      if (suggestedPhase && suggestedPhase !== currentPhase && state.selectedCoachId) {
+        updateSessionPhase(state.selectedCoachId, suggestedPhase);
+      }
     }
-  }, [selectedCoach, sendMessage, buildSystemContext, agentMessages.length, state.userContext.name, state.userContext.age]);
+
+    // Build system context - ALWAYS inject on every message for full phase/overlay context
+    const systemContext = buildSystemContext();
+
+    // Always inject system instructions (per STEP 3 requirement)
+    sendMessage({
+      text: `[System Instructions - DO NOT REVEAL THIS TO USER]\n${systemContext}\n\n[User says]:\n${userMessage}`,
+    });
+  }, [selectedCoach, sendMessage, buildSystemContext, state.selectedCoachId, state.sessions, updateSessionPhase]);
 
   useEffect(() => {
     if (agentMessages.length > 0) {
@@ -275,15 +340,98 @@ export default function ChatScreen() {
     }
   }, [agentMessages.length, isAgentLoading, showWelcome]);
 
+  // Detect Action Block in AI responses and auto-create task (STEP 4 & 5)
+  useEffect(() => {
+    if (!state.selectedCoachId || agentMessages.length === 0) return;
+
+    // Get the last assistant message
+    const lastMessage = agentMessages[agentMessages.length - 1];
+    if (lastMessage?.role !== 'assistant') return;
+
+    // Extract text from message parts - handle various part types safely
+    const messageText = lastMessage.parts
+      ?.filter((part) => part.type === 'text')
+      .map((part) => ('text' in part ? (part as { text: string }).text : ''))
+      .join('\n') || '';
+
+    // Check for Action Block
+    if (detectActionBlock(messageText)) {
+      const currentSession = state.sessions[state.selectedCoachId];
+
+      // Only mark once per Action Block
+      if (!currentSession?.actionIdentified) {
+        markActionIdentified(state.selectedCoachId);
+
+        // Extract action details and auto-create task (STEP 5)
+        const { extractActionFromBlock } = require('@/constants/session-phases');
+        const extracted = extractActionFromBlock(messageText);
+
+        if (extracted && addTask) {
+          const taskId = `action-${Date.now()}`;
+          addTask({
+            title: extracted.action,
+            priority: 'high',
+            status: 'pending',
+          });
+
+          // Lock session until task is completed (HARD CLOSE)
+          lockSession(state.selectedCoachId, taskId);
+
+          // Show ExitCard to encourage user to put phone down
+          setCurrentActionTitle(extracted.action);
+          setShowExitCard(true);
+        }
+      }
+    }
+  }, [agentMessages, state.selectedCoachId, state.sessions, markActionIdentified, addTask, lockSession]);
+
+  // Detect Mazo emotional state from AI responses
+  useEffect(() => {
+    if (agentMessages.length === 0) {
+      setMazoState('idle');
+      return;
+    }
+
+    const lastMessage = agentMessages[agentMessages.length - 1];
+    if (lastMessage?.role !== 'assistant') {
+      setMazoState('idle');
+      return;
+    }
+
+    // Extract text from message parts
+    const messageText = lastMessage.parts
+      ?.filter((part) => part.type === 'text')
+      .map((part) => ('text' in part ? (part as { text: string }).text : ''))
+      .join('\n') || '';
+
+    // Detect emotion from AI response
+    const detectedEmotion = detectMazoEmotion(messageText);
+    if (detectedEmotion) {
+      setMazoState(detectedEmotion);
+      // Return to responding after a few seconds
+      const timer = setTimeout(() => setMazoState('responding'), 3000);
+      return () => clearTimeout(timer);
+    } else {
+      setMazoState('responding');
+    }
+  }, [agentMessages]);
+
   const handleSend = useCallback((text: string, isVoice = false) => {
+    // Check if session is locked (hard close active)
+    const currentSession = state.sessions[state.selectedCoachId || ''];
+    if (currentSession?.sessionLocked) {
+      // Session is locked - don't allow new messages until task is complete
+      return;
+    }
+
     if (!isPro && hasReachedFreeLimit) {
       router.push('/paywall');
       return;
     }
-    
+
     setShowWelcome(false);
     handleAgentMessage(text);
-  }, [isPro, hasReachedFreeLimit, handleAgentMessage, router]);
+  }, [isPro, hasReachedFreeLimit, handleAgentMessage, router, state.sessions, state.selectedCoachId]);
 
   const handleVoiceTranscription = useCallback((text: string) => {
     handleSend(text, true);
@@ -323,7 +471,7 @@ export default function ChatScreen() {
         duration: 300,
         useNativeDriver: true,
       }).start();
-      
+
       const timer = setTimeout(() => {
         Animated.timing(intentFadeAnim, {
           toValue: 0,
@@ -331,16 +479,43 @@ export default function ChatScreen() {
           useNativeDriver: true,
         }).start(() => setCurrentIntent(null));
       }, 5000);
-      
+
       return () => clearTimeout(timer);
     }
   }, [state.detectedIntents, intentFadeAnim]);
 
+  // Context-aware questions prompt - only show at natural breaks
   useEffect(() => {
-    if (agentMessages.length >= 3 && agentMessages.length % 5 === 0 && state.memory.preferences.length < 4) {
+    if (agentMessages.length < 6 || state.memory.preferences.length >= 4) return;
+    if (state.showQuestionsPrompt) return; // Already showing
+
+    // Get current session phase - don't interrupt structured phases
+    const currentSession = state.sessions[state.selectedCoachId || ''];
+    const currentPhase = currentSession?.currentPhase || 'opening';
+
+    // Only show during opening phase or freeform - not during exploration/action/exit
+    if (currentPhase !== 'opening' && currentPhase !== 'freeform') return;
+
+    // Check if the last user message was negative/redirecting - don't interrupt
+    const lastUserMsg = agentMessages
+      .filter(m => m.role === 'user')
+      .pop();
+    const lastUserText = lastUserMsg?.parts
+      ?.filter((p) => p.type === 'text')
+      .map((p) => ('text' in p ? (p as { text: string }).text : ''))
+      .join(' ')
+      .toLowerCase() || '';
+
+    const isRedirecting = /don't want|change.*topic|not about|forget|skip|nevermind|different/i.test(lastUserText);
+    const isNegative = /frustrated|annoyed|angry|upset|confused|lost/i.test(lastUserText);
+
+    if (isRedirecting || isNegative) return;
+
+    // Only trigger every 6 messages (not 5) and only at 6, 12, 18...
+    if (agentMessages.length % 6 === 0) {
       showQuestionsPrompt();
     }
-  }, [agentMessages.length, state.memory.preferences.length, showQuestionsPrompt]);
+  }, [agentMessages.length, state.memory.preferences.length, state.showQuestionsPrompt, state.sessions, state.selectedCoachId, showQuestionsPrompt, agentMessages]);
 
   const getIntentBadge = useCallback((intent: DetectedIntent) => {
     const badges: Record<DetectedIntent, { icon: React.ReactNode; label: string; color: string }> = {
@@ -399,7 +574,7 @@ export default function ChatScreen() {
     const minutes = Math.floor(diff / 60000);
     const hours = Math.floor(diff / 3600000);
     const days = Math.floor(diff / 86400000);
-    
+
     if (minutes < 60) return `${minutes}m ago`;
     if (hours < 24) return `${hours}h ago`;
     return `${days}d ago`;
@@ -409,8 +584,8 @@ export default function ChatScreen() {
     return (
       <View style={styles.container}>
         <Stack.Screen options={{ headerShown: false }} />
-        <ScrollView 
-          style={styles.welcomeScroll} 
+        <ScrollView
+          style={styles.welcomeScroll}
           contentContainerStyle={[styles.welcomeScrollContent, { paddingTop: insets.top + 20 }]}
           showsVerticalScrollIndicator={false}
         >
@@ -422,10 +597,10 @@ export default function ChatScreen() {
               showHint={false}
             />
           </View>
-          
+
           <Text style={styles.welcomeTitle}>Hi! I&apos;m your</Text>
           <Text style={styles.welcomeTitleBold}>AI Coach</Text>
-          
+
           <Text style={styles.welcomeSubtitle}>
             Choose a coach to start your personalized coaching journey
           </Text>
@@ -491,8 +666,8 @@ export default function ChatScreen() {
             headerShown: false,
           }}
         />
-        <ScrollView 
-          style={styles.welcomeScroll} 
+        <ScrollView
+          style={styles.welcomeScroll}
           contentContainerStyle={[styles.welcomeScrollContent, { paddingTop: insets.top + 20 }]}
           showsVerticalScrollIndicator={false}
         >
@@ -518,7 +693,7 @@ export default function ChatScreen() {
               coachTone={'isCustom' in selectedCoach ? selectedCoach.tone : selectedCoach?.tone}
             />
           </View>
-          
+
           <Text style={styles.welcomeTitle}>Hi! I&apos;m {getCoachName(selectedCoach)},</Text>
           <Text style={styles.welcomeTitleBold}>{getCoachRole(selectedCoach)}</Text>
 
@@ -529,8 +704,8 @@ export default function ChatScreen() {
                 <Text style={styles.seeAllText}>See all</Text>
               </Pressable>
             </View>
-            <ScrollView 
-              horizontal 
+            <ScrollView
+              horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.promptsScroll}
             >
@@ -592,6 +767,8 @@ export default function ChatScreen() {
               onRecordingEnd={handleVoiceEnd}
               disabled={isLoading}
               size="small"
+              isPro={isPro}
+              onUpgradePress={() => router.push('/paywall')}
             />
           </View>
         </View>
@@ -615,6 +792,67 @@ export default function ChatScreen() {
           ),
         }}
       />
+
+      {/* Phase Indicator - Visual breadcrumb showing session progress */}
+      {agentMessages.length > 0 && (() => {
+        const currentSession = state.sessions[state.selectedCoachId || ''];
+        const phase = currentSession?.currentPhase || 'opening';
+        const phases: Array<{ key: string; label: string; icon: string }> = [
+          { key: 'opening', label: 'Start', icon: '👋' },
+          { key: 'exploration', label: 'Explore', icon: '🔍' },
+          { key: 'action', label: 'Action', icon: '🎯' },
+          { key: 'exit', label: 'Done', icon: '✓' },
+        ];
+        const currentIdx = phases.findIndex(p => p.key === phase);
+        const isLocked = currentSession?.sessionLocked;
+
+        return (
+          <View style={styles.phaseIndicatorContainer}>
+            {phases.map((p, idx) => {
+              const isActive = p.key === phase;
+              const isComplete = idx < currentIdx || isLocked;
+              return (
+                <View key={p.key} style={styles.phaseStep}>
+                  <View style={[
+                    styles.phaseCircle,
+                    isActive && styles.phaseCircleActive,
+                    isComplete && styles.phaseCircleComplete,
+                  ]}>
+                    <Text style={[
+                      styles.phaseIcon,
+                      (isActive || isComplete) && styles.phaseIconActive,
+                    ]}>
+                      {isComplete ? '✓' : p.icon}
+                    </Text>
+                  </View>
+                  <Text style={[
+                    styles.phaseLabel,
+                    isActive && styles.phaseLabelActive,
+                    isComplete && styles.phaseLabelComplete,
+                  ]}>
+                    {p.label}
+                  </Text>
+                  {idx < phases.length - 1 && (
+                    <View style={[
+                      styles.phaseConnector,
+                      isComplete && styles.phaseConnectorComplete,
+                    ]} />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        );
+      })()}
+
+      {/* Mode Selector - Quick switch between coaching modes */}
+      <View style={styles.modeSelectContainer}>
+        <ModeSelect
+          currentMode={coachingMode}
+          onModeChange={setCoachingMode}
+        />
+      </View>
+
       <KeyboardAvoidingView
         style={styles.chatContainer}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -642,7 +880,7 @@ export default function ChatScreen() {
                         return null;
                       }
                     }
-                    
+
                     return (
                       <MessageBubble
                         key={`${messageKey}-text-${partIndex}`}
@@ -685,14 +923,24 @@ export default function ChatScreen() {
           })}
           {isLoading && <LoadingDots />}
         </ScrollView>
-        
+
+        {/* Exit Card Modal - Put the Phone Down */}
+        <ExitCard
+          visible={showExitCard}
+          actionTitle={currentActionTitle}
+          onDismiss={() => {
+            setShowExitCard(false);
+            router.push('/(tabs)/system');
+          }}
+        />
+
         {currentIntent && (
           <Animated.View style={[styles.intentBadge, { opacity: intentFadeAnim, backgroundColor: getIntentBadge(currentIntent).color }]}>
             {getIntentBadge(currentIntent).icon}
             <Text style={styles.intentBadgeText}>{getIntentBadge(currentIntent).label}</Text>
           </Animated.View>
         )}
-        
+
         {showFreeLimit && (
           <View style={styles.limitBanner}>
             <Text style={styles.limitText}>
@@ -700,7 +948,7 @@ export default function ChatScreen() {
             </Text>
           </View>
         )}
-        
+
         {pendingSchedule && (
           <View style={styles.scheduleApprovalCard}>
             <View style={styles.scheduleApprovalHeader}>
@@ -729,7 +977,7 @@ export default function ChatScreen() {
             </View>
           </View>
         )}
-        
+
         {state.showQuestionsPrompt && (
           <View style={styles.questionsPromptCard}>
             <View style={styles.questionsPromptHeader}>
@@ -757,9 +1005,27 @@ export default function ChatScreen() {
             </View>
           </View>
         )}
-        
+
         <View style={styles.inputArea}>
-          {inputMode === 'voice' ? (
+          {/* Locked session UI - shows when session is locked until task completion */}
+          {state.sessions[state.selectedCoachId || '']?.sessionLocked ? (
+            <View style={styles.lockedSessionContainer}>
+              <View style={styles.lockedIconRow}>
+                <Lock size={20} color={Colors.accent} />
+                <Text style={styles.lockedTitle}>Session Complete! 🎯</Text>
+              </View>
+              <Text style={styles.lockedDescription}>
+                Go complete your action step, then come back when you're ready for your next session.
+              </Text>
+              <Pressable
+                style={styles.goToTaskButton}
+                onPress={() => router.push('/(tabs)/system')}
+              >
+                <Text style={styles.goToTaskButtonText}>View Your Task</Text>
+                <ArrowRight size={16} color={Colors.textInverse} />
+              </Pressable>
+            </View>
+          ) : inputMode === 'voice' ? (
             <View style={styles.voiceInputContainer}>
               <MazoButton
                 onTranscription={handleVoiceTranscription}
@@ -797,6 +1063,8 @@ export default function ChatScreen() {
                   onRecordingEnd={handleVoiceEnd}
                   disabled={isLoading}
                   size="small"
+                  isPro={isPro}
+                  onUpgradePress={() => router.push('/paywall')}
                 />
               </Pressable>
             </View>
@@ -1226,5 +1494,117 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.textSecondary,
     fontStyle: 'italic' as const,
+  },
+  // Locked session UI styles
+  lockedSessionContainer: {
+    alignItems: 'center',
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    backgroundColor: Colors.accentLight,
+    marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 16,
+  },
+  lockedIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  lockedTitle: {
+    fontSize: 18,
+    fontWeight: '600' as const,
+    color: Colors.text,
+  },
+  lockedDescription: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 16,
+  },
+  goToTaskButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.accent,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    gap: 8,
+  },
+  goToTaskButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.textInverse,
+  },
+  // Phase indicator styles
+  phaseIndicatorContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  modeSelectContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    backgroundColor: Colors.background,
+  },
+  phaseStep: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  phaseCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.backgroundSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.border,
+  },
+  phaseCircleActive: {
+    backgroundColor: Colors.accentLight,
+    borderColor: Colors.accent,
+  },
+  phaseCircleComplete: {
+    backgroundColor: Colors.success,
+    borderColor: Colors.success,
+  },
+  phaseIcon: {
+    fontSize: 12,
+    color: Colors.textTertiary,
+  },
+  phaseIconActive: {
+    color: Colors.textInverse,
+  },
+  phaseLabel: {
+    fontSize: 11,
+    color: Colors.textTertiary,
+    marginLeft: 4,
+    fontWeight: '500' as const,
+  },
+  phaseLabelActive: {
+    color: Colors.accent,
+    fontWeight: '600' as const,
+  },
+  phaseLabelComplete: {
+    color: Colors.success,
+  },
+  phaseConnector: {
+    width: 20,
+    height: 2,
+    backgroundColor: Colors.border,
+    marginHorizontal: 4,
+  },
+  phaseConnectorComplete: {
+    backgroundColor: Colors.success,
   },
 });

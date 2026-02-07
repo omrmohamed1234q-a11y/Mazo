@@ -23,8 +23,10 @@ import {
   ChevronDown,
   ChevronUp,
   Brain,
+  Compass,
 } from 'lucide-react-native';
 import { useApp } from '@/providers/AppProvider';
+import { LifeAtlas } from '@/components/LifeAtlas';
 import Colors from '@/constants/colors';
 
 type MemorySection = 'preferences' | 'goals' | 'tasks' | 'ideas' | 'problems' | 'constraints';
@@ -37,8 +39,9 @@ export default function MemoryScreen() {
     deletePreference,
     deleteGoal,
     deleteTask,
+    updateUserContext,
   } = useApp();
-  const { memory } = state;
+  const { memory, userContext } = state;
 
   const [expandedSections, setExpandedSections] = useState<Record<MemorySection, boolean>>({
     preferences: true,
@@ -51,6 +54,10 @@ export default function MemoryScreen() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+
+  // Values editing state
+  const [isEditingValues, setIsEditingValues] = useState(false);
+  const [valuesInput, setValuesInput] = useState(userContext.values || '');
 
   const toggleSection = useCallback((section: MemorySection) => {
     setExpandedSections((prev) => ({
@@ -71,6 +78,11 @@ export default function MemoryScreen() {
     setEditingId(null);
     setEditValue('');
   }, [editValue, updatePreference]);
+
+  const handleSaveValues = useCallback(() => {
+    updateUserContext({ values: valuesInput.trim() });
+    setIsEditingValues(false);
+  }, [valuesInput, updateUserContext]);
 
   const handleDeletePreference = useCallback((id: string) => {
     Alert.alert(
@@ -124,13 +136,14 @@ export default function MemoryScreen() {
     return acc;
   }, {} as Record<string, typeof memory.preferences>);
 
-  const isEmpty = 
+  const isEmpty =
     memory.preferences.length === 0 &&
     memory.goals.length === 0 &&
     memory.tasks.length === 0 &&
     memory.ideas.length === 0 &&
     memory.problems.length === 0 &&
-    memory.constraints.length === 0;
+    memory.constraints.length === 0 &&
+    !userContext.values;
 
   return (
     <ScrollView
@@ -143,6 +156,65 @@ export default function MemoryScreen() {
         <Text style={styles.headerSubtitle}>
           Everything your coach knows about you. Edit or remove anything here.
         </Text>
+      </View>
+
+      {/* Life Atlas Visualization */}
+      <LifeAtlas
+        values={userContext.values || ''}
+        goals={memory.goals}
+        habits={memory.habits}
+        tasks={memory.tasks}
+      />
+
+      {/* My Core Values Section - Always visible */}
+      <View style={styles.valuesSection}>
+        <View style={styles.valuesSectionHeader}>
+          <Compass size={20} color={Colors.accent} />
+          <Text style={styles.valuesSectionTitle}>My Core Values</Text>
+          {!isEditingValues && (
+            <Pressable
+              style={styles.valuesEditButton}
+              onPress={() => {
+                setValuesInput(userContext.values || '');
+                setIsEditingValues(true);
+              }}
+            >
+              <Edit3 size={16} color={Colors.accent} />
+            </Pressable>
+          )}
+        </View>
+
+        {isEditingValues ? (
+          <View style={styles.valuesEditContainer}>
+            <TextInput
+              style={styles.valuesInput}
+              value={valuesInput}
+              onChangeText={setValuesInput}
+              placeholder="What principles guide your life? (e.g., Intentional living, Deep work, Family first...)"
+              placeholderTextColor={Colors.textTertiary}
+              multiline
+              autoFocus
+            />
+            <View style={styles.valuesActions}>
+              <Pressable style={styles.valuesCancelBtn} onPress={() => setIsEditingValues(false)}>
+                <X size={18} color={Colors.textSecondary} />
+                <Text style={styles.valuesCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable style={styles.valuesSaveBtn} onPress={handleSaveValues}>
+                <Check size={18} color={Colors.textInverse} />
+                <Text style={styles.valuesSaveText}>Save</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : userContext.values ? (
+          <Text style={styles.valuesText}>{userContext.values}</Text>
+        ) : (
+          <Pressable style={styles.valuesEmptyState} onPress={() => setIsEditingValues(true)}>
+            <Text style={styles.valuesEmptyText}>
+              Tap to add your core values and principles. Your coach will use these to give you more aligned guidance.
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {isEmpty ? (
@@ -170,7 +242,7 @@ export default function MemoryScreen() {
                   <ChevronDown size={20} color={Colors.textTertiary} />
                 )}
               </Pressable>
-              
+
               {expandedSections.preferences && (
                 <View style={styles.sectionContent}>
                   {Object.entries(groupedPreferences).map(([category, prefs]) => (
@@ -245,7 +317,7 @@ export default function MemoryScreen() {
                   <ChevronDown size={20} color={Colors.textTertiary} />
                 )}
               </Pressable>
-              
+
               {expandedSections.goals && (
                 <View style={styles.sectionContent}>
                   {memory.goals.map((goal) => (
@@ -298,7 +370,7 @@ export default function MemoryScreen() {
                   <ChevronDown size={20} color={Colors.textTertiary} />
                 )}
               </Pressable>
-              
+
               {expandedSections.tasks && (
                 <View style={styles.sectionContent}>
                   {memory.tasks.map((task) => (
@@ -348,7 +420,7 @@ export default function MemoryScreen() {
                   <ChevronDown size={20} color={Colors.textTertiary} />
                 )}
               </Pressable>
-              
+
               {expandedSections.ideas && (
                 <View style={styles.sectionContent}>
                   {memory.ideas.map((idea) => (
@@ -379,7 +451,7 @@ export default function MemoryScreen() {
                   <ChevronDown size={20} color={Colors.textTertiary} />
                 )}
               </Pressable>
-              
+
               {expandedSections.problems && (
                 <View style={styles.sectionContent}>
                   {memory.problems.map((problem) => (
@@ -413,7 +485,7 @@ export default function MemoryScreen() {
                   <ChevronDown size={20} color={Colors.textTertiary} />
                 )}
               </Pressable>
-              
+
               {expandedSections.constraints && (
                 <View style={styles.sectionContent}>
                   {memory.constraints.map((constraint) => (
@@ -681,5 +753,91 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.text,
     lineHeight: 22,
+  },
+  // Values section styles
+  valuesSection: {
+    backgroundColor: Colors.surface,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: Colors.accentLight,
+  },
+  valuesSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
+  valuesSectionTitle: {
+    fontSize: 16,
+    fontWeight: '600' as const,
+    color: Colors.text,
+    flex: 1,
+  },
+  valuesEditButton: {
+    padding: 4,
+  },
+  valuesText: {
+    fontSize: 15,
+    color: Colors.text,
+    lineHeight: 24,
+  },
+  valuesEmptyState: {
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 16,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  valuesEmptyText: {
+    fontSize: 14,
+    color: Colors.textTertiary,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  valuesEditContainer: {
+    gap: 12,
+  },
+  valuesInput: {
+    fontSize: 15,
+    color: Colors.text,
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 10,
+    padding: 12,
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  valuesActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+  },
+  valuesCancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    gap: 6,
+  },
+  valuesCancelText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    fontWeight: '500' as const,
+  },
+  valuesSaveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.accent,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    gap: 6,
+  },
+  valuesSaveText: {
+    fontSize: 14,
+    color: Colors.textInverse,
+    fontWeight: '600' as const,
   },
 });

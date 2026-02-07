@@ -1,16 +1,19 @@
 import { generateText } from '@rork-ai/toolkit-sdk';
-import { Coach, UserContext, Message, Memory } from '@/types';
+import { Coach, UserContext, Message, Memory, SessionPhase } from '@/types';
+import { buildPhaseAwarePrompt, detectPhaseTransition } from '@/constants/session-phases';
 
 interface CoachingRequest {
   coach: Coach;
   messages: Message[];
   userContext: UserContext;
   memory?: Memory;
+  currentPhase?: SessionPhase;  // Current coaching phase
+  phaseStartedAt?: number;      // When current phase started
 }
 
 const buildContextBlock = (userContext: UserContext, memory?: Memory): string => {
   const parts: string[] = [];
-  
+
   if (userContext.name?.trim()) {
     parts.push(`User's name: ${userContext.name}`);
   }
@@ -18,13 +21,26 @@ const buildContextBlock = (userContext: UserContext, memory?: Memory): string =>
     parts.push(`User's age: ${userContext.age}`);
   }
   if (userContext.values.trim()) {
-    parts.push(`User's values: ${userContext.values}`);
+    parts.push(`Core values: ${userContext.values}`);
+  }
+  if (userContext.beliefs?.trim()) {
+    parts.push(`Beliefs & principles: ${userContext.beliefs}`);
+  }
+  if (userContext.currentProjects?.trim()) {
+    parts.push(`Active projects: ${userContext.currentProjects}`);
   }
   if (userContext.currentFocus.trim()) {
     parts.push(`Current focus: ${userContext.currentFocus}`);
   }
   if (userContext.constraints.trim()) {
     parts.push(`Constraints: ${userContext.constraints}`);
+  }
+  if (userContext.workStyle) {
+    const workStyleMap = { morning: 'morning person', evening: 'night owl', flexible: 'flexible schedule' };
+    parts.push(`Work style: ${workStyleMap[userContext.workStyle] || userContext.workStyle}`);
+  }
+  if (userContext.energyLevel) {
+    parts.push(`Current energy: ${userContext.energyLevel}`);
   }
 
   if (memory) {
@@ -42,7 +58,7 @@ const buildContextBlock = (userContext: UserContext, memory?: Memory): string =>
       const likes = memory.preferences.filter(p => p.category === 'like');
       const values = memory.preferences.filter(p => p.category === 'value');
       const interests = memory.preferences.filter(p => p.category === 'interest');
-      
+
       if (likes.length > 0) {
         parts.push(`Things they like: ${likes.map(p => p.value).join(', ')}`);
       }
@@ -63,9 +79,9 @@ const buildContextBlock = (userContext: UserContext, memory?: Memory): string =>
       parts.push(`Known constraints: ${memory.constraints.slice(0, 3).map(c => c.description).join(', ')}`);
     }
   }
-  
+
   if (parts.length === 0) return '';
-  
+
   return `\n\n[User Context - use this knowledge naturally to personalize your guidance, but don't explicitly list these facts back to the user]\n${parts.join('\n')}`;
 };
 
@@ -76,17 +92,38 @@ const formatMessages = (messages: Message[]): { role: 'user' | 'assistant'; cont
   }));
 };
 
+export interface CoachResponseResult {
+  response: string;
+  suggestedPhase: SessionPhase | null;  // Suggested next phase, or null if no change
+}
+
 export const generateCoachResponse = async ({
   coach,
   messages,
   userContext,
   memory,
-}: CoachingRequest): Promise<string> => {
+  currentPhase = 'opening',
+  phaseStartedAt = Date.now(),
+}: CoachingRequest): Promise<CoachResponseResult> => {
   const contextBlock = buildContextBlock(userContext, memory);
-  const systemPrompt = coach.systemPrompt + contextBlock;
-  
+
+  // Count exchanges for phase awareness
+  const userMessageCount = messages.filter(m => m.role === 'user').length;
+  const phaseExchangeCount = messages.filter(
+    m => m.role === 'user' && m.timestamp >= phaseStartedAt
+  ).length;
+
+  // Build phase-aware system prompt
+  const phaseAwarePrompt = buildPhaseAwarePrompt(
+    coach.systemPrompt,
+    currentPhase,
+    phaseExchangeCount,
+    userMessageCount
+  );
+
+  const systemPrompt = phaseAwarePrompt + contextBlock;
   const formattedMessages = formatMessages(messages);
-  
+
   const allMessages: { role: 'user' | 'assistant'; content: string }[] = [
     { role: 'user', content: `[System: ${systemPrompt}]\n\nPlease respond as ${coach.name}.` },
     ...formattedMessages,
@@ -96,8 +133,18 @@ export const generateCoachResponse = async ({
     const response = await generateText({
       messages: allMessages,
     });
-    
-    return response;
+
+    // Detect if phase should transition based on conversation
+    const suggestedPhase = detectPhaseTransition(
+      currentPhase,
+      messages,
+      userMessageCount
+    );
+
+    return {
+      response,
+      suggestedPhase,
+    };
   } catch (error) {
     console.log('Error generating coach response:', error);
     throw new Error('Unable to generate response. Please try again.');
@@ -110,7 +157,7 @@ export const generateInitialMessage = async (
 ): Promise<string> => {
   const contextBlock = buildContextBlock(userContext);
   const systemPrompt = coach.systemPrompt + contextBlock;
-  
+
   const prompt = `${systemPrompt}
 
 Start a new coaching conversation. Send your opening message - it should be warm but not overly enthusiastic, and invite the user to share what's on their mind. Keep it to 1-2 sentences. Don't introduce yourself by name or role, just start naturally.`;
@@ -119,7 +166,7 @@ Start a new coaching conversation. Send your opening message - it should be warm
     const response = await generateText({
       messages: [{ role: 'user', content: prompt }],
     });
-    
+
     return response;
   } catch (error) {
     console.log('Error generating initial message:', error);
@@ -135,6 +182,6 @@ const getDefaultInitialMessage = (coach: Coach): string => {
     energizer: "What's been on your mind lately?",
     sage: "What brings you here today?",
   };
-  
+
   return defaults[coach.id] || "What would you like to explore?";
 };

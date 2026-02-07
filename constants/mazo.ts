@@ -89,11 +89,11 @@ export const getMazoConfigForCoach = (coachId: string, tone?: string): MazoConfi
   if (COACH_MAZO_CONFIGS[coachId]) {
     return COACH_MAZO_CONFIGS[coachId];
   }
-  
+
   if (tone && TONE_MAZO_CONFIGS[tone]) {
     return TONE_MAZO_CONFIGS[tone];
   }
-  
+
   return {
     eyeStyle: 'neutral',
     mouthStyle: 'calm',
@@ -101,7 +101,7 @@ export const getMazoConfigForCoach = (coachId: string, tone?: string): MazoConfi
   };
 };
 
-export const STATE_COLORS = {
+export const STATE_COLORS: Record<string, string> = {
   idle: '#3D3D3D',
   listening: '#E85A5A',
   thinking: '#5A8AE8',
@@ -109,9 +109,12 @@ export const STATE_COLORS = {
   memory_save: '#E8B85A',
   plan_ready: '#8A5AE8',
   happy: '#5AE8D4',
+  empathetic: '#E85A8A',    // Warm pink for supportive moments
+  encouraging: '#E8A85A',   // Energetic orange for motivation
+  celebrating: '#FFD700',   // Gold for wins and achievements
 };
 
-export const STATE_GRADIENT_COLORS = {
+export const STATE_GRADIENT_COLORS: Record<string, { light: string; mid: string; dark: string }> = {
   idle: { light: '#FFFFFF', mid: '#F8F6F4', dark: '#E8E4E0' },
   listening: { light: '#FFFFFF', mid: '#FFF5F5', dark: '#FFE8E8' },
   thinking: { light: '#FFFFFF', mid: '#F5F8FF', dark: '#E8F0FF' },
@@ -119,4 +122,8 @@ export const STATE_GRADIENT_COLORS = {
   memory_save: { light: '#FFFFFF', mid: '#FFFAF5', dark: '#FFF5E8' },
   plan_ready: { light: '#FFFFFF', mid: '#F8F5FF', dark: '#F0E8FF' },
   happy: { light: '#FFFFFF', mid: '#F5FFFD', dark: '#E8FFF8' },
+  empathetic: { light: '#FFFFFF', mid: '#FFF5F8', dark: '#FFE8F0' },
+  encouraging: { light: '#FFFFFF', mid: '#FFFAF5', dark: '#FFE8D0' },
+  celebrating: { light: '#FFFFFF', mid: '#FFFDF5', dark: '#FFF5D0' },
 };
+

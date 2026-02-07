@@ -10,8 +10,8 @@ import {
   ScrollView,
   Linking,
 } from 'react-native';
-import { useRouter, Stack } from 'expo-router';
-import { X, Check, Crown, Shield, Zap, Brain, Clock, Sparkles } from 'lucide-react-native';
+import { useRouter, Stack } from 'expo-router'
+import { X, Check, Crown, Shield, Zap, Brain, Clock, Sparkles, Mic } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSubscription } from '@/providers/SubscriptionProvider';
 import { AIFace } from '@/components/AIFace';
@@ -19,11 +19,13 @@ import Colors from '@/constants/colors';
 
 type PlanType = 'annual' | 'monthly';
 
-const FEATURES = [
-  { icon: Brain, text: 'Unlimited AI coaching sessions' },
-  { icon: Zap, text: 'All 5 specialized coaches' },
-  { icon: Clock, text: 'Priority response times' },
-  { icon: Sparkles, text: 'Advanced memory & context' },
+// Comparison data for Free vs Pro
+const COMPARISON_FEATURES = [
+  { label: 'AI Coaching Sessions', free: '10 messages', pro: 'Unlimited' },
+  { label: 'Coach Personalities', free: '3 basic', pro: 'All 9+ coaches' },
+  { label: 'Voice Input', free: false, pro: true, icon: Mic },
+  { label: 'Session Memory', free: 'Basic', pro: 'Advanced' },
+  { label: 'Priority Response', free: false, pro: true, icon: Zap },
 ];
 
 export default function PaywallScreen() {
@@ -69,14 +71,14 @@ export default function PaywallScreen() {
 
   const offering = getCurrentOffering();
   const packages = useMemo(() => offering?.availablePackages || [], [offering]);
-  
-  const annualPackage = packages.find(p => 
-    p.packageType === 'ANNUAL' || 
+
+  const annualPackage = packages.find(p =>
+    p.packageType === 'ANNUAL' ||
     p.identifier?.toLowerCase().includes('annual') ||
     p.identifier?.toLowerCase().includes('yearly')
   );
-  const monthlyPackage = packages.find(p => 
-    p.packageType === 'MONTHLY' || 
+  const monthlyPackage = packages.find(p =>
+    p.packageType === 'MONTHLY' ||
     p.identifier?.toLowerCase().includes('monthly')
   );
 
@@ -102,7 +104,7 @@ export default function PaywallScreen() {
 
   const handlePurchase = useCallback(async () => {
     const packageToPurchase = selectedPackage || packages[0];
-    
+
     if (!packageToPurchase) {
       Alert.alert('Error', 'Unable to load subscription options. Please try again.');
       return;
@@ -123,7 +125,7 @@ export default function PaywallScreen() {
     try {
       const customerInfo = await restore();
       const hasPremium = customerInfo?.entitlements.active['premium'] !== undefined;
-      
+
       if (hasPremium) {
         Alert.alert('Restored', 'Your Premium access has been restored.');
         router.back();
@@ -179,12 +181,12 @@ export default function PaywallScreen() {
           </Pressable>
         </View>
 
-        <ScrollView 
+        <ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <Animated.View 
+          <Animated.View
             style={[
               styles.heroSection,
               {
@@ -209,13 +211,37 @@ export default function PaywallScreen() {
             </Text>
           </Animated.View>
 
-          <View style={styles.featuresSection}>
-            {FEATURES.map((feature, index) => (
-              <View key={`feature-${index}`} style={styles.featureRow}>
-                <View style={styles.featureIcon}>
-                  <feature.icon size={18} color="#22C55E" />
+          <View style={styles.comparisonSection}>
+            <View style={styles.comparisonHeader}>
+              <Text style={styles.comparisonHeaderLabel}>Feature</Text>
+              <Text style={styles.comparisonHeaderFree}>Free</Text>
+              <Text style={styles.comparisonHeaderPro}>Pro</Text>
+            </View>
+            {COMPARISON_FEATURES.map((feature, index) => (
+              <View key={`compare-${index}`} style={styles.comparisonRow}>
+                <Text style={styles.comparisonLabel}>{feature.label}</Text>
+                <View style={styles.comparisonFreeCol}>
+                  {typeof feature.free === 'boolean' ? (
+                    feature.free ? (
+                      <Check size={16} color="#22C55E" />
+                    ) : (
+                      <X size={16} color="#EF4444" />
+                    )
+                  ) : (
+                    <Text style={styles.comparisonFreeText}>{feature.free}</Text>
+                  )}
                 </View>
-                <Text style={styles.featureText}>{feature.text}</Text>
+                <View style={styles.comparisonProCol}>
+                  {typeof feature.pro === 'boolean' ? (
+                    feature.pro ? (
+                      <Check size={16} color="#22C55E" />
+                    ) : (
+                      <X size={16} color="#EF4444" />
+                    )
+                  ) : (
+                    <Text style={styles.comparisonProText}>{feature.pro}</Text>
+                  )}
+                </View>
               </View>
             ))}
           </View>
@@ -231,7 +257,7 @@ export default function PaywallScreen() {
               <Animated.View style={[styles.bestValueBadge, { transform: [{ scale: badgePulse }] }]}>
                 <Text style={styles.bestValueText}>BEST VALUE</Text>
               </Animated.View>
-              
+
               <View style={styles.planHeader}>
                 <View style={[
                   styles.radioCircle,
@@ -326,15 +352,15 @@ export default function PaywallScreen() {
                 <Text style={styles.textButtonText}>Restore Purchase</Text>
               )}
             </Pressable>
-            
+
             <Text style={styles.linkDivider}>•</Text>
-            
+
             <Pressable onPress={() => Linking.openURL('https://pyloush.com/terms')}>
               <Text style={styles.textButtonText}>Terms</Text>
             </Pressable>
-            
+
             <Text style={styles.linkDivider}>•</Text>
-            
+
             <Pressable onPress={() => Linking.openURL('https://pyloush.com/privacy')}>
               <Text style={styles.textButtonText}>Privacy</Text>
             </Pressable>
@@ -665,5 +691,80 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 24,
     marginBottom: 32,
+  },
+  // Comparison table styles
+  comparisonSection: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  comparisonHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: 12,
+    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F0F0',
+  },
+  comparisonHeaderLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: '#999',
+    textTransform: 'uppercase',
+  },
+  comparisonHeaderFree: {
+    width: 70,
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: '#999',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+  },
+  comparisonHeaderPro: {
+    width: 70,
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: '#22C55E',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+  },
+  comparisonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  comparisonLabel: {
+    flex: 1,
+    fontSize: 14,
+    color: '#333',
+    fontWeight: '500' as const,
+  },
+  comparisonFreeCol: {
+    width: 70,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  comparisonFreeText: {
+    fontSize: 12,
+    color: '#666',
+    textAlign: 'center',
+  },
+  comparisonProCol: {
+    width: 70,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  comparisonProText: {
+    fontSize: 12,
+    color: '#22C55E',
+    fontWeight: '600' as const,
+    textAlign: 'center',
   },
 });

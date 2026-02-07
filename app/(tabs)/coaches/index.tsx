@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
-import { 
-  View, 
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  Pressable, 
-  Modal, 
+import {
+  View,
+  ScrollView,
+  StyleSheet,
+  Text,
+  Pressable,
+  Modal,
   TextInput,
   Alert,
   Platform,
@@ -13,13 +13,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { 
-  Plus, 
-  Sparkles, 
-  X, 
-  Check, 
-  ChevronRight, 
-  Copy, 
+import {
+  Plus,
+  Sparkles,
+  X,
+  Check,
+  ChevronRight,
+  Share2,
   Download,
   Trash2,
   Lock,
@@ -27,11 +27,11 @@ import {
 import { CoachCard } from '@/components/CoachCard';
 import { useApp } from '@/providers/AppProvider';
 import { useSubscription } from '@/providers/SubscriptionProvider';
-import { 
-  coaches, 
-  coachTemplates, 
-  TONE_OPTIONS, 
-  COACH_ICONS, 
+import {
+  coaches,
+  coachTemplates,
+  TONE_OPTIONS,
+  COACH_ICONS,
   COACH_COLORS,
   createCoachFromTemplate,
 } from '@/constants/coaches';
@@ -45,13 +45,13 @@ export default function CoachesScreen() {
   const insets = useSafeAreaInsets();
   const { state, selectCoach, addCustomCoach, deleteCustomCoach, exportCoach, importCoach } = useApp();
   const { isPro } = useSubscription();
-  
+
   const [showCreator, setShowCreator] = useState(false);
   const [creatorStep, setCreatorStep] = useState<CreatorStep>('choice');
   const [selectedTemplate, setSelectedTemplate] = useState<CoachTemplate | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importCode, setImportCode] = useState('');
-  
+
   const [coachName, setCoachName] = useState('');
   const [coachRole, setCoachRole] = useState('');
   const [coachDescription, setCoachDescription] = useState('');
@@ -76,12 +76,12 @@ export default function CoachesScreen() {
 
   const handleSelectCoach = useCallback((coachId: string) => {
     const builtInCoach = coaches.find(c => c.id === coachId);
-    
+
     if (builtInCoach?.isProOnly && !isPro) {
       router.push('/paywall');
       return;
     }
-    
+
     selectCoach(coachId);
     router.push('/(tabs)/chat');
   }, [isPro, selectCoach, router]);
@@ -132,7 +132,7 @@ export default function CoachesScreen() {
 
     setShowCreator(false);
     resetCreator();
-    
+
     selectCoach(newCoach.id);
     router.push('/(tabs)/chat');
   }, [coachName, coachRole, coachDescription, coachTone, coachSpecialty, coachPrompt, coachIcon, coachColor, addCustomCoach, resetCreator, selectCoach, router]);
@@ -143,8 +143,8 @@ export default function CoachesScreen() {
       `Are you sure you want to delete "${coachName}"? This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Delete', 
+        {
+          text: 'Delete',
           style: 'destructive',
           onPress: () => deleteCustomCoach(coachId),
         },
@@ -152,32 +152,45 @@ export default function CoachesScreen() {
     );
   }, [deleteCustomCoach]);
 
-  const handleExportCoach = useCallback((coachId: string) => {
+  const handleExportCoach = useCallback(async (coachId: string) => {
     const code = exportCoach(coachId);
-    if (code) {
-      Alert.alert(
-        'Coach Exported',
-        'Share this code with others to let them import your coach:\n\n' + code.substring(0, 50) + '...',
-        [
-          { text: 'Copy Code', onPress: () => {
-            import('expo-clipboard').then((Clipboard) => {
-              Clipboard.setStringAsync(code);
-            }).catch(() => {
-              console.log('Clipboard not available');
-            });
-          }},
-          { text: 'Done' },
-        ]
-      );
+    const coach = state.customCoaches.find(c => c.id === coachId);
+    if (code && coach) {
+      try {
+        const { Share } = await import('react-native');
+        const shareMessage = `🤖 Try my AI Coach: "${coach.name}"
+
+${coach.description}
+
+To import this coach in CalmCoach:
+1. Open the Coaches tab
+2. Tap the import button (↓)
+3. Paste this code:
+
+${code}`;
+
+        await Share.share({
+          message: shareMessage,
+          title: `Share ${coach.name}`,
+        });
+      } catch (error) {
+        // Fallback to clipboard if share fails
+        import('expo-clipboard').then((Clipboard) => {
+          Clipboard.setStringAsync(code);
+          Alert.alert('Copied!', 'Coach code copied to clipboard.');
+        }).catch(() => {
+          Alert.alert('Error', 'Unable to share. Please try again.');
+        });
+      }
     }
-  }, [exportCoach]);
+  }, [exportCoach, state.customCoaches]);
 
   const handleImportCoach = useCallback(() => {
     if (!importCode.trim()) {
       Alert.alert('Error', 'Please enter an import code.');
       return;
     }
-    
+
     const imported = importCoach(importCode.trim());
     if (imported) {
       setShowImportModal(false);
@@ -218,7 +231,7 @@ export default function CoachesScreen() {
             <Plus size={20} color="#FFFFFF" />
             <Text style={styles.createButtonText}>Create Coach</Text>
           </Pressable>
-          
+
           <Pressable
             style={styles.importButton}
             onPress={() => setShowImportModal(true)}
@@ -257,7 +270,7 @@ export default function CoachesScreen() {
                     onPress={() => handleExportCoach(coach.id)}
                     hitSlop={8}
                   >
-                    <Copy size={16} color={Colors.textTertiary} />
+                    <Share2 size={16} color={Colors.textTertiary} />
                   </Pressable>
                   <Pressable
                     style={styles.iconButton}
@@ -284,7 +297,7 @@ export default function CoachesScreen() {
             />
           ))}
         </View>
-        
+
         <View style={styles.footer}>
           <Text style={styles.footerText}>
             Each coach has a unique perspective and approach
@@ -301,7 +314,7 @@ export default function CoachesScreen() {
           resetCreator();
         }}
       >
-        <KeyboardAvoidingView 
+        <KeyboardAvoidingView
           style={styles.modalContainer}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
@@ -322,14 +335,14 @@ export default function CoachesScreen() {
               <X size={24} color={Colors.text} />
             </Pressable>
             <Text style={styles.modalTitle}>
-              {creatorStep === 'choice' ? 'Create Coach' : 
-               creatorStep === 'template' ? 'Choose Template' :
-               creatorStep === 'custom' ? 'Custom Coach' : 'Customize'}
+              {creatorStep === 'choice' ? 'Create Coach' :
+                creatorStep === 'template' ? 'Choose Template' :
+                  creatorStep === 'custom' ? 'Custom Coach' : 'Customize'}
             </Text>
             <View style={{ width: 40 }} />
           </View>
 
-          <ScrollView 
+          <ScrollView
             style={styles.modalContent}
             contentContainerStyle={styles.modalContentInner}
             showsVerticalScrollIndicator={false}
@@ -340,7 +353,7 @@ export default function CoachesScreen() {
                 <Text style={styles.choiceSubtitle}>
                   How would you like to create your coach?
                 </Text>
-                
+
                 <Pressable
                   style={styles.choiceCard}
                   onPress={() => setCreatorStep('template')}
@@ -380,7 +393,7 @@ export default function CoachesScreen() {
                 <Text style={styles.templateSubtitle}>
                   Pick a template to customize
                 </Text>
-                
+
                 {coachTemplates.map((template) => (
                   <Pressable
                     key={template.id}
@@ -470,8 +483,8 @@ export default function CoachesScreen() {
 
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>Icon</Text>
-                  <ScrollView 
-                    horizontal 
+                  <ScrollView
+                    horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.iconGrid}
                   >
@@ -551,11 +564,11 @@ export default function CoachesScreen() {
         transparent
         onRequestClose={() => setShowImportModal(false)}
       >
-        <Pressable 
+        <Pressable
           style={styles.importOverlay}
           onPress={() => setShowImportModal(false)}
         >
-          <Pressable style={styles.importCard} onPress={() => {}}>
+          <Pressable style={styles.importCard} onPress={() => { }}>
             <Text style={styles.importTitle}>Import Coach</Text>
             <Text style={styles.importDescription}>
               Paste a coach code to import someone else&apos;s coach

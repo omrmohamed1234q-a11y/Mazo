@@ -310,18 +310,20 @@ export default function SystemScreen() {
     isGeneratingSchedule,
     triggerSystemReadyScreen,
     dismissSystemReadyScreen,
+    triggerCelebration,
+    unlockSession,
   } = useApp();
   const { isPro } = useSubscription();
 
-  const { memory, detectedIntents, schedulingData, showSystemReadyScreen, hasSeenSystemReady } = state;
+  const { memory, detectedIntents, schedulingData, showSystemReadyScreen, hasSeenSystemReady, sessions, selectedCoachId } = state;
   const activeGoals = memory.goals.filter((g) => g.status === 'active');
   const pendingTasks = memory.tasks.filter((t) => t.status === 'pending');
   const openProblems = memory.problems.filter((p) => p.status === 'open');
 
   const totalInsights = memory.preferences.length + memory.goals.length + memory.tasks.length;
-  const personalizedTopic = memory.goals.length > 0 
-    ? 'your goals' 
-    : memory.preferences.length > 0 
+  const personalizedTopic = memory.goals.length > 0
+    ? 'your goals'
+    : memory.preferences.length > 0
       ? 'your journey'
       : 'your experience';
 
@@ -457,9 +459,22 @@ export default function SystemScreen() {
   const handleToggleTask = useCallback(
     (taskId: string, currentStatus: string) => {
       const newStatus = currentStatus === 'completed' ? 'pending' : 'completed';
+      const task = memory.tasks.find(t => t.id === taskId);
       updateTask(taskId, { status: newStatus as 'pending' | 'completed' });
+
+      // Check if completing a task that unlocks a session
+      if (newStatus === 'completed' && selectedCoachId) {
+        const currentSession = sessions[selectedCoachId];
+        if (currentSession?.sessionLocked && currentSession?.pendingActionTaskId) {
+          // Check if task title matches pending action (flexible matching)
+          if (task?.title) {
+            triggerCelebration(task.title);
+            unlockSession(selectedCoachId);
+          }
+        }
+      }
     },
-    [updateTask]
+    [updateTask, selectedCoachId, sessions, memory.tasks, triggerCelebration, unlockSession]
   );
 
   if (showSystemReadyScreen) {
@@ -533,7 +548,7 @@ export default function SystemScreen() {
               colors={['rgba(124, 154, 130, 0.08)', 'rgba(124, 154, 130, 0.02)', 'transparent']}
               style={styles.emptyGradient}
             />
-            
+
             <View style={styles.sparkleContainer}>
               <Animated.View
                 style={[
@@ -586,7 +601,7 @@ export default function SystemScreen() {
               >
                 <Sparkles size={14} color={Colors.warning} />
               </Animated.View>
-              
+
               <Animated.View
                 style={[
                   styles.mainIconContainer,
@@ -603,7 +618,7 @@ export default function SystemScreen() {
                 </LinearGradient>
               </Animated.View>
             </View>
-            
+
             <Text style={styles.emptyTitle}>Your personal system awaits</Text>
             <Text style={styles.emptySubtitle}>
               Have a conversation with your AI coach to build a system tailored just for you
@@ -620,9 +635,9 @@ export default function SystemScreen() {
                 <Text style={styles.featureDesc}>Talk about goals, challenges & dreams</Text>
               </View>
             </View>
-            
+
             <View style={styles.featureDivider} />
-            
+
             <View style={styles.featureRow}>
               <View style={styles.featureIcon}>
                 <Brain size={18} color="#8B7EC8" />
@@ -632,9 +647,9 @@ export default function SystemScreen() {
                 <Text style={styles.featureDesc}>Creates personalized insights & plans</Text>
               </View>
             </View>
-            
+
             <View style={styles.featureDivider} />
-            
+
             <View style={styles.featureRow}>
               <View style={styles.featureIcon}>
                 <Target size={18} color={Colors.warning} />
@@ -660,7 +675,7 @@ export default function SystemScreen() {
               <Text style={styles.startButtonText}>Start Conversation</Text>
             </LinearGradient>
           </Pressable>
-          
+
           <Text style={styles.emptyHint}>Takes just 2 minutes to get started</Text>
         </View>
       ) : !isEmpty ? (

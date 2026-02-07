@@ -40,8 +40,12 @@ export interface UserContext {
   name?: string;
   age?: string;
   values: string;
+  beliefs: string;           // Core beliefs and principles
+  currentProjects: string;   // Active projects/goals they're working on
   currentFocus: string;
   constraints: string;
+  workStyle: 'morning' | 'evening' | 'flexible' | '';  // When they work best
+  energyLevel: 'high' | 'medium' | 'low' | '';         // Current energy state
   lastUpdated: number;
   customCoach?: CustomCoach;
 }
@@ -54,10 +58,21 @@ export interface Message {
   isVoice?: boolean;
 }
 
+// Session phases for structured coaching flow
+export type SessionPhase = 'opening' | 'exploration' | 'action' | 'exit' | 'freeform';
+
 export interface Session {
   coachId: string;
   messages: Message[];
   lastMessageAt: number;
+  currentPhase: SessionPhase;           // Current coaching phase
+  phaseHistory: SessionPhase[];         // Track phase transitions
+  phaseStartedAt: number;               // When current phase started
+  actionIdentified: boolean;            // Whether action block was provided
+  sessionStartTime: number;             // When session started (for timeout)
+  lastActionBlockAt: number | null;     // When last action was given
+  sessionLocked: boolean;               // Whether chat is locked until task completion
+  pendingActionTaskId: string | null;   // ID of task that must be completed to unlock
 }
 
 export interface SubscriptionState {
@@ -126,7 +141,7 @@ export interface Preference {
   createdAt: number;
 }
 
-export type DetectedIntent = 
+export type DetectedIntent =
   | 'scheduling'
   | 'goal_setting'
   | 'reflection'
@@ -250,9 +265,12 @@ export interface AppState {
   hasSeenSystemReady: boolean;
   showSystemReadyScreen: boolean;
   customCoaches: CustomCoach[];
+  // Celebration state for task completion
+  showCelebration: boolean;
+  celebrationTaskTitle: string | null;
 }
 
-export type AIActionType = 
+export type AIActionType =
   | 'add_schedule_item'
   | 'add_goal'
   | 'add_task'
@@ -271,7 +289,7 @@ export interface AIActionResult {
 export type MazoEyeStyle = 'neutral' | 'focused' | 'soft' | 'closed';
 export type MazoMouthStyle = 'neutral' | 'slight_smile' | 'calm' | 'thinking';
 export type MazoAccessory = 'none' | 'cap' | 'visor' | 'glasses';
-export type MazoState = 'idle' | 'listening' | 'thinking' | 'responding' | 'memory_save' | 'plan_ready' | 'happy';
+export type MazoState = 'idle' | 'listening' | 'thinking' | 'responding' | 'memory_save' | 'plan_ready' | 'happy' | 'empathetic' | 'encouraging' | 'celebrating';
 
 export interface MazoConfig {
   eyeStyle: MazoEyeStyle;

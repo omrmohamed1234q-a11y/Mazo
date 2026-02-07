@@ -52,12 +52,12 @@ const SUGGESTION_CHIPS: SuggestionChip[] = [
   { id: '5', text: 'Plan my next steps', hasSparkle: true, color: 'mint' },
 ];
 
-type ScreenState = 'intro' | 'choice' | 'chat' | 'create-coach';
+type ScreenState = 'intro' | 'who-am-i' | 'choice' | 'chat' | 'create-coach';
 
 export default function FirstLaunchScreen() {
   const router = useRouter();
   const { state, updateUserContext, updateMemory, completeOnboarding, selectCoach, addCustomCoach } = useApp();
-  
+
   const [textInput, setTextInput] = useState('');
   const [userMessage, setUserMessage] = useState('');
   const [aiResponse, setAiResponse] = useState('');
@@ -70,11 +70,16 @@ export default function FirstLaunchScreen() {
   const [screenState, setScreenState] = useState<ScreenState>('intro');
   const [isLoading, setIsLoading] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
-  
+
   const [customCoachName, setCustomCoachName] = useState('');
   const [customCoachFocus, setCustomCoachFocus] = useState('');
   const [customCoachTone, setCustomCoachTone] = useState<'calm' | 'direct' | 'warm' | 'wise'>('calm');
-  
+
+  // Who Am I context
+  const [userValues, setUserValues] = useState('');
+  const [userBeliefs, setUserBeliefs] = useState('');
+  const [currentProjects, setCurrentProjects] = useState('');
+
   const responseAnim = useRef(new Animated.Value(0)).current;
   const actionsAnim = useRef(new Animated.Value(0)).current;
   const memoryPromptAnim = useRef(new Animated.Value(0)).current;
@@ -140,7 +145,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
           { role: 'user', content: message },
         ],
       });
-      
+
       return response;
     },
     onMutate: () => {
@@ -152,7 +157,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
     onSuccess: (response, userMsg) => {
       let cleanResponse = response;
       let analysis: { goal?: string; preference?: string; next_step?: string; inferred_value?: string } = {};
-      
+
       const analysisMatch = response.match(/\[ANALYSIS\](.*?)\[\/ANALYSIS\]/s);
       if (analysisMatch) {
         try {
@@ -162,13 +167,13 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
           console.log('Failed to parse analysis');
         }
       }
-      
+
       setAiResponse(cleanResponse);
       setUserMessage(userMsg);
       animateIn(responseAnim);
-      
+
       const buttons: ActionButton[] = [];
-      
+
       if (analysis.goal) {
         setExtractedInsight({ type: 'goal', value: analysis.goal });
         buttons.push({
@@ -178,7 +183,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
           action: () => handleSaveInsight(analysis.goal!),
         });
       }
-      
+
       if (analysis.next_step) {
         setMicroWin(analysis.next_step);
         buttons.push({
@@ -188,27 +193,27 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
           action: () => handleCreatePlan(analysis.next_step!),
         });
       }
-      
+
       buttons.push({
         id: 'continue',
         label: 'Continue',
         icon: <Sparkles size={16} color="#7C6FA0" />,
-        action: () => setScreenState('choice'),
+        action: () => setScreenState('who-am-i'),
       });
-      
+
       setActionButtons(buttons.slice(0, 3));
-      
+
       setTimeout(() => {
         animateIn(actionsAnim);
       }, 600);
-      
+
       if (analysis.goal || analysis.preference) {
         setTimeout(() => {
           setShowMemoryPrompt(true);
           animateIn(memoryPromptAnim);
         }, 1200);
       }
-      
+
       if (analysis.inferred_value) {
         setInferredPreference(analysis.inferred_value);
         setTimeout(() => {
@@ -237,6 +242,20 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
     setScreenState('choice');
   }, []);
 
+  // Who Am I completion - save context and proceed
+  const handleWhoAmIComplete = useCallback(() => {
+    // Save all Who Am I context
+    if (userValues.trim()) {
+      updateUserContext({ values: userValues.trim() });
+    }
+    if (userBeliefs.trim() || currentProjects.trim()) {
+      updateUserContext({
+        currentFocus: [userBeliefs.trim(), currentProjects.trim()].filter(Boolean).join('. ')
+      });
+    }
+    setScreenState('choice');
+  }, [userValues, userBeliefs, currentProjects, updateUserContext]);
+
   const handleBrowseCoaches = useCallback(() => {
     completeOnboarding('balanced');
     router.replace('/(tabs)/coaches');
@@ -248,7 +267,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
 
   const handleSaveCustomCoach = useCallback(() => {
     if (!customCoachName.trim()) return;
-    
+
     const newCoach = addCustomCoach({
       name: customCoachName,
       role: 'Personal Coach',
@@ -259,7 +278,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
       icon: '✨',
       color: '#6366F1',
     });
-    
+
     selectCoach(newCoach.id);
     completeOnboarding('balanced');
     router.replace('/(tabs)/chat');
@@ -343,11 +362,115 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
     outputRange: [0.95, 1],
   });
 
+  // Who Am I Screen - Collect values, beliefs, and current projects
+  if (screenState === 'who-am-i') {
+    return (
+      <View style={styles.container}>
+        <View style={styles.darkHeader} />
+        <Animated.View
+          style={[
+            styles.card,
+            {
+              transform: [{ translateY: cardTranslateY }],
+              opacity: cardAnim,
+            }
+          ]}
+        >
+          <SafeAreaView style={styles.cardContent} edges={['bottom']}>
+            <View style={styles.cardHeader}>
+              <Pressable style={styles.headerButton} onPress={() => setScreenState('intro')}>
+                <X size={22} color="#1A1A1A" />
+              </Pressable>
+              <Text style={styles.headerTitle}>About You</Text>
+              <View style={styles.headerButton} />
+            </View>
+
+            <KeyboardAvoidingView
+              style={styles.keyboardAvoid}
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+              <ScrollView
+                style={styles.scrollView}
+                contentContainerStyle={styles.createCoachContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View style={styles.faceContainer}>
+                  <AIFace expression="thinking" size={70} />
+                </View>
+
+                <Text style={styles.createCoachTitle}>Who Am I?</Text>
+                <Text style={styles.createCoachSubtitle}>
+                  Help me understand you so I can give better guidance
+                </Text>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>What do you value most?</Text>
+                  <TextInput
+                    style={[styles.createInput, styles.createInputMultiline]}
+                    value={userValues}
+                    onChangeText={setUserValues}
+                    placeholder="e.g., Freedom, creativity, family, growth..."
+                    placeholderTextColor="#9B9B9B"
+                    multiline
+                    numberOfLines={2}
+                  />
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>What beliefs guide you?</Text>
+                  <TextInput
+                    style={[styles.createInput, styles.createInputMultiline]}
+                    value={userBeliefs}
+                    onChangeText={setUserBeliefs}
+                    placeholder="e.g., I believe in doing less but better..."
+                    placeholderTextColor="#9B9B9B"
+                    multiline
+                    numberOfLines={2}
+                  />
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>What are you working on right now?</Text>
+                  <TextInput
+                    style={[styles.createInput, styles.createInputMultiline]}
+                    value={currentProjects}
+                    onChangeText={setCurrentProjects}
+                    placeholder="e.g., Launching my business, writing a book..."
+                    placeholderTextColor="#9B9B9B"
+                    multiline
+                    numberOfLines={2}
+                  />
+                </View>
+              </ScrollView>
+            </KeyboardAvoidingView>
+
+            <View style={styles.createCoachFooter}>
+              <Pressable
+                style={styles.skipButton}
+                onPress={() => setScreenState('choice')}
+              >
+                <Text style={styles.skipButtonText}>Skip for now</Text>
+              </Pressable>
+              <Pressable
+                style={styles.createCoachButton}
+                onPress={handleWhoAmIComplete}
+              >
+                <ChevronRight size={20} color="#FFFFFF" />
+                <Text style={styles.createCoachButtonText}>Continue</Text>
+              </Pressable>
+            </View>
+          </SafeAreaView>
+        </Animated.View>
+      </View>
+    );
+  }
+
   if (screenState === 'create-coach') {
     return (
       <View style={styles.container}>
         <View style={styles.darkHeader} />
-        <Animated.View 
+        <Animated.View
           style={[
             styles.card,
             {
@@ -369,7 +492,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
               style={styles.keyboardAvoid}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-              <ScrollView 
+              <ScrollView
                 style={styles.scrollView}
                 contentContainerStyle={styles.createCoachContent}
                 showsVerticalScrollIndicator={false}
@@ -378,7 +501,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
                 <View style={styles.createCoachIcon}>
                   <Wand2 size={48} color="#7C6FA0" />
                 </View>
-                
+
                 <Text style={styles.createCoachTitle}>Design Your Perfect Guide</Text>
                 <Text style={styles.createCoachSubtitle}>
                   Create a coach that understands exactly what you need
@@ -456,7 +579,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
     return (
       <View style={styles.container}>
         <View style={styles.darkHeader} />
-        <Animated.View 
+        <Animated.View
           style={[
             styles.card,
             {
@@ -547,21 +670,21 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
                   <View style={styles.userMessageContainer}>
                     <Text style={styles.userMessage}>{userMessage}</Text>
                   </View>
-                  
+
                   <View style={styles.aiResponseWrapper}>
                     <AIFace expression="happy" size={40} />
                     <View style={styles.aiResponseContainer}>
                       <Text style={styles.aiResponse}>{aiResponse}</Text>
                     </View>
                   </View>
-                  
+
                   {microWin && (
                     <View style={styles.microWinContainer}>
                       <Check size={16} color="#7C6FA0" />
                       <Text style={styles.microWinText}>{microWin}</Text>
                     </View>
                   )}
-                  
+
                   <Animated.View style={[styles.actionsContainer, { opacity: actionsAnim }]}>
                     {actionButtons.map((button) => (
                       <Pressable
@@ -574,7 +697,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
                       </Pressable>
                     ))}
                   </Animated.View>
-                  
+
                   {showMemoryPrompt && (
                     <Animated.View style={[styles.memoryPrompt, { opacity: memoryPromptAnim }]}>
                       <Text style={styles.memoryPromptText}>
@@ -596,7 +719,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
                       </View>
                     </Animated.View>
                   )}
-                  
+
                   {showPersonalizationPrompt && inferredPreference && (
                     <View style={styles.personalizationPrompt}>
                       <Text style={styles.personalizationText}>
@@ -650,8 +773,8 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
   return (
     <View style={styles.container}>
       <View style={styles.darkHeader} />
-      
-      <Animated.View 
+
+      <Animated.View
         style={[
           styles.card,
           {
@@ -670,7 +793,7 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
             </Pressable>
           </View>
 
-          <ScrollView 
+          <ScrollView
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
@@ -715,6 +838,11 @@ The inferred_value should be a personality trait or preference you noticed (e.g.
                 </View>
               </View>
             </View>
+
+            <Pressable style={styles.quickStartButton} onPress={handleContinue}>
+              <Sparkles size={18} color="#FFFFFF" />
+              <Text style={styles.quickStartButtonText}>Quick Start → Just chat</Text>
+            </Pressable>
           </ScrollView>
 
           <View style={styles.bottomContainer}>
@@ -896,6 +1024,22 @@ const styles = StyleSheet.create({
   historyItemDate: {
     fontSize: 13,
     color: '#9B9B9B',
+  },
+  quickStartButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#7C6FA0',
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    borderRadius: 16,
+    marginTop: 20,
+    gap: 8,
+  },
+  quickStartButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: '#FFFFFF',
   },
   bottomContainer: {
     paddingHorizontal: 20,

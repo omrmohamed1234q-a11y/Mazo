@@ -13,8 +13,12 @@ const defaultUserContext: UserContext = {
   name: '',
   age: '',
   values: '',
+  beliefs: '',
+  currentProjects: '',
   currentFocus: '',
   constraints: '',
+  workStyle: '',
+  energyLevel: '',
   lastUpdated: Date.now(),
 };
 
@@ -52,6 +56,8 @@ const defaultAppState: AppState = {
   hasSeenSystemReady: false,
   showSystemReadyScreen: false,
   customCoaches: [],
+  showCelebration: false,
+  celebrationTaskTitle: null,
 };
 
 export const [AppProvider, useApp] = createContextHook(() => {
@@ -122,28 +128,46 @@ export const [AppProvider, useApp] = createContextHook(() => {
 
   const addMessage = useCallback((coachId: string, message: Message) => {
     setState((prev) => {
+      const now = Date.now();
       const existingSession = prev.sessions[coachId] || {
         coachId,
         messages: [],
-        lastMessageAt: Date.now(),
+        lastMessageAt: now,
+        currentPhase: 'opening' as const,
+        phaseHistory: ['opening' as const],
+        phaseStartedAt: now,
+        actionIdentified: false,
+        sessionStartTime: now,
+        lastActionBlockAt: null,
+        sessionLocked: false,
+        pendingActionTaskId: null,
       };
-      
+
       const newSession: Session = {
         ...existingSession,
         messages: [...existingSession.messages, message],
-        lastMessageAt: Date.now(),
+        lastMessageAt: now,
+        // Preserve phase fields if they exist, otherwise initialize
+        currentPhase: existingSession.currentPhase || 'opening',
+        phaseHistory: existingSession.phaseHistory || ['opening'],
+        phaseStartedAt: existingSession.phaseStartedAt || now,
+        actionIdentified: existingSession.actionIdentified || false,
+        sessionStartTime: existingSession.sessionStartTime || now,
+        lastActionBlockAt: existingSession.lastActionBlockAt || null,
+        sessionLocked: existingSession.sessionLocked || false,
+        pendingActionTaskId: existingSession.pendingActionTaskId || null,
       };
-      
-      const newFreeMessagesUsed = message.role === 'user' 
-        ? prev.freeMessagesUsed + 1 
+
+      const newFreeMessagesUsed = message.role === 'user'
+        ? prev.freeMessagesUsed + 1
         : prev.freeMessagesUsed;
-      
+
       const newState = {
         ...prev,
         sessions: { ...prev.sessions, [coachId]: newSession },
         freeMessagesUsed: newFreeMessagesUsed,
       };
-      
+
       persistState(newState);
       return newState;
     });
@@ -162,6 +186,120 @@ export const [AppProvider, useApp] = createContextHook(() => {
       return newState;
     });
   }, [persistState]);
+
+  // Update session phase for structured coaching flow
+  const updateSessionPhase = useCallback((coachId: string, newPhase: Session['currentPhase']) => {
+    setState((prev) => {
+      const existingSession = prev.sessions[coachId];
+      if (!existingSession) return prev;
+
+      const newSession: Session = {
+        ...existingSession,
+        currentPhase: newPhase,
+        phaseHistory: [...(existingSession.phaseHistory || []), newPhase],
+        phaseStartedAt: Date.now(),
+      };
+
+      const newState = {
+        ...prev,
+        sessions: { ...prev.sessions, [coachId]: newSession },
+      };
+
+      persistState(newState);
+      return newState;
+    });
+  }, [persistState]);
+
+  // Mark that an action block was identified in the session
+  const markActionIdentified = useCallback((coachId: string) => {
+    setState((prev) => {
+      const existingSession = prev.sessions[coachId];
+      if (!existingSession) return prev;
+
+      const newSession: Session = {
+        ...existingSession,
+        actionIdentified: true,
+        lastActionBlockAt: Date.now(),
+      };
+
+      const newState = {
+        ...prev,
+        sessions: { ...prev.sessions, [coachId]: newSession },
+      };
+
+      persistState(newState);
+      return newState;
+    });
+  }, [persistState]);
+
+  // Lock session until task is completed (hard close)
+  const lockSession = useCallback((coachId: string, taskId: string) => {
+    setState((prev) => {
+      const existingSession = prev.sessions[coachId];
+      if (!existingSession) return prev;
+
+      const newSession: Session = {
+        ...existingSession,
+        sessionLocked: true,
+        pendingActionTaskId: taskId,
+        currentPhase: 'exit',
+      };
+
+      const newState = {
+        ...prev,
+        sessions: { ...prev.sessions, [coachId]: newSession },
+      };
+
+      persistState(newState);
+      return newState;
+    });
+  }, [persistState]);
+
+  // Unlock session when task is completed
+  const unlockSession = useCallback((coachId: string) => {
+    setState((prev) => {
+      const existingSession = prev.sessions[coachId];
+      if (!existingSession) return prev;
+
+      // Reset session for fresh start
+      const now = Date.now();
+      const newSession: Session = {
+        ...existingSession,
+        sessionLocked: false,
+        pendingActionTaskId: null,
+        currentPhase: 'opening',
+        actionIdentified: false,
+        sessionStartTime: now,
+        phaseStartedAt: now,
+      };
+
+      const newState = {
+        ...prev,
+        sessions: { ...prev.sessions, [coachId]: newSession },
+      };
+
+      persistState(newState);
+      return newState;
+    });
+  }, [persistState]);
+
+  // Trigger celebration when task is completed
+  const triggerCelebration = useCallback((taskTitle?: string) => {
+    setState((prev) => ({
+      ...prev,
+      showCelebration: true,
+      celebrationTaskTitle: taskTitle || null,
+    }));
+  }, []);
+
+  // Dismiss celebration modal
+  const dismissCelebration = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      showCelebration: false,
+      celebrationTaskTitle: null,
+    }));
+  }, []);
 
   const extractMemoryMutation = useMutation({
     mutationFn: async (conversationText: string) => {
@@ -261,13 +399,13 @@ export const [AppProvider, useApp] = createContextHook(() => {
           category: p.category as Preference['category'],
           createdAt: now,
         }));
-        
+
         setState((prev) => {
           const existingKeys = prev.memory.preferences.map(p => p.value.toLowerCase());
           const uniquePrefs = newPreferences.filter(p => !existingKeys.includes(p.value.toLowerCase()));
-          
+
           if (uniquePrefs.length === 0) return prev;
-          
+
           const newState = {
             ...prev,
             memory: {
@@ -284,7 +422,7 @@ export const [AppProvider, useApp] = createContextHook(() => {
         setState((prev) => {
           const existingIds = prev.detectedIntents.map(i => i.type);
           if (existingIds.includes(result.action!.type)) return prev;
-          
+
           const newState = {
             ...prev,
             detectedIntents: [...prev.detectedIntents.slice(-4), result.action!],
@@ -430,7 +568,7 @@ export const [AppProvider, useApp] = createContextHook(() => {
   const approveSchedule = useCallback(() => {
     setState((prev) => {
       if (!prev.pendingSchedule) return prev;
-      
+
       const newState = {
         ...prev,
         memory: {
@@ -477,10 +615,10 @@ export const [AppProvider, useApp] = createContextHook(() => {
       const newItems = prev.memory.scheduleItems.map((item) =>
         item.id === itemId
           ? {
-              ...item,
-              isCompleted: !item.isCompleted,
-              completedAt: !item.isCompleted ? Date.now() : undefined,
-            }
+            ...item,
+            isCompleted: !item.isCompleted,
+            completedAt: !item.isCompleted ? Date.now() : undefined,
+          }
           : item
       );
       const newState = {
@@ -899,6 +1037,10 @@ export const [AppProvider, useApp] = createContextHook(() => {
     addMessage,
     getSession,
     clearSession,
+    updateSessionPhase,
+    markActionIdentified,
+    lockSession,
+    unlockSession,
     hasReachedFreeLimit,
     remainingFreeMessages,
     extractMemory,
@@ -950,5 +1092,7 @@ export const [AppProvider, useApp] = createContextHook(() => {
     getCustomCoachById,
     exportCoach,
     importCoach,
+    triggerCelebration,
+    dismissCelebration,
   };
 });

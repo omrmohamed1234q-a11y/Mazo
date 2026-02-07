@@ -7,7 +7,7 @@ import {
   Platform,
   Text,
 } from 'react-native';
-import { Mic, MicOff, Loader } from 'lucide-react-native';
+import { Mic, MicOff, Loader, Lock } from 'lucide-react-native';
 import { Audio } from 'expo-av';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
@@ -18,6 +18,8 @@ interface VoiceButtonProps {
   onRecordingEnd?: () => void;
   disabled?: boolean;
   size?: 'small' | 'large';
+  isPro?: boolean;
+  onUpgradePress?: () => void;
 }
 
 export const VoiceButton: React.FC<VoiceButtonProps> = ({
@@ -26,6 +28,8 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
   onRecordingEnd,
   disabled = false,
   size = 'large',
+  isPro = true,
+  onUpgradePress,
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -166,12 +170,12 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
       onRecordingEnd?.();
 
       const mediaRecorder = mediaRecorderRef.current;
-      
+
       await new Promise<void>((resolve) => {
         mediaRecorder.onstop = async () => {
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
           await transcribeAudioWeb(audioBlob);
-          
+
           const stream = mediaRecorder.stream;
           stream.getTracks().forEach(track => track.stop());
           resolve();
@@ -244,6 +248,13 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
   const handlePress = async () => {
     if (disabled || isProcessing) return;
 
+    // Gate voice input for Pro users only
+    if (!isPro) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onUpgradePress?.();
+      return;
+    }
+
     if (isRecording) {
       if (Platform.OS === 'web') {
         await stopRecordingWeb();
@@ -285,7 +296,11 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
             width: buttonSize,
             height: buttonSize,
             borderRadius: buttonSize / 2,
-            backgroundColor: isRecording ? Colors.error : Colors.accent,
+            backgroundColor: !isPro
+              ? Colors.textTertiary
+              : isRecording
+                ? Colors.error
+                : Colors.accent,
             opacity: pressed ? 0.8 : 1,
           },
           disabled && styles.disabled,
@@ -293,6 +308,8 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
       >
         {isProcessing ? (
           <Loader size={iconSize} color={Colors.textInverse} />
+        ) : !isPro ? (
+          <Lock size={iconSize} color={Colors.textInverse} />
         ) : isRecording ? (
           <MicOff size={iconSize} color={Colors.textInverse} />
         ) : (
@@ -301,11 +318,13 @@ export const VoiceButton: React.FC<VoiceButtonProps> = ({
       </Pressable>
       {size === 'large' && (
         <Text style={styles.hint}>
-          {isProcessing
-            ? 'Processing...'
-            : isRecording
-            ? 'Tap to stop'
-            : 'Tap to speak'}
+          {!isPro
+            ? 'Pro feature'
+            : isProcessing
+              ? 'Processing...'
+              : isRecording
+                ? 'Tap to stop'
+                : 'Tap to speak'}
         </Text>
       )}
     </View>

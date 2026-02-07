@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "scripts": {
     "start": "bunx rork start -p issv6pdkimmofu2jqrp7j --tunnel",
-    "start-web": "bunx rork start -p issv6pdkimmofu2jqrp7j --web --tunnel",
-    "start-web-dev": "DEBUG=expo* bunx rork start -p issv6pdkimmofu2jqrp7j --web --tunnel",
+    "start-web": "bunx rork start -p issv6pdkimmofu2jqrp7j --web",
+    "start-web-dev": "DEBUG=expo* bunx rork start -p issv6pdkimmofu2jqrp7j --web",
     "lint": "expo lint"
   },
   "dependencies": {
